@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// An empty new tab: where you choose what it becomes. ⏎ (or c) starts a
@@ -19,11 +20,6 @@ struct NewTabView: View {
         .frame(maxWidth: 460, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.page)
-        .focusable()
-        .focusEffectDisabled()
-        .onKeyPress(.return) { openConversation(); return .handled }
-        .onKeyPress("c") { openConversation(); return .handled }
-        .onKeyPress("t") { openTerminal(); return .handled }
     }
 
     private func choice(mark: String, title: String, note: String, enabled: Bool,
@@ -42,6 +38,28 @@ struct NewTabView: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+}
+
+/// Hosts a new tab and takes its keys itself: ⏎ or c starts a
+/// conversation, t opens a terminal. As the window's first responder it gets
+/// them the moment the tab shows (SwiftUI's own key handling needs focus
+/// inside the view first, which only a click gave it).
+final class NewTabHostingView: NSHostingView<NewTabView> {
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags.intersection([.command, .option, .control])
+        guard mods.isEmpty else { return super.keyDown(with: event) }
+        switch event.keyCode {
+        case 36, 76: rootView.openConversation()   // Return, Enter
+        default:
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": rootView.openConversation()
+            case "t": rootView.openTerminal()
+            default: super.keyDown(with: event)
+            }
+        }
     }
 }
 

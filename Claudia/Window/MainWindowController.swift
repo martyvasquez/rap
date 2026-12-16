@@ -146,7 +146,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let project, let tab = project.selectedTab {
             switch tab.content {
             case .new:
-                view = hosted[tab.id] ?? NSHostingView(rootView: NewTabView(
+                view = hosted[tab.id] ?? NewTabHostingView(rootView: NewTabView(
                     projectName: project.name,
                     openConversation: { [weak self, weak tab] in
                         guard let self, let tab else { return }

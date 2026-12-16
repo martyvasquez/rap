@@ -34,6 +34,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         default: break
         }
+        // -ClaudiaDebugNewTabKey t: a new tab, then that key posted through the
+        // window as a keypress would be; logs what the tab became.
+        if let key = UserDefaults.standard.string(forKey: "ClaudiaDebugNewTabKey") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let w = self.current, let window = w.window else { return }
+                w.newTab()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let code: UInt16 = key == "return" ? 36 : key == "t" ? 17 : 8
+                    let chars = key == "return" ? "\r" : key
+                    for type in [NSEvent.EventType.keyDown, .keyUp] {
+                        if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, characters: chars,
+                                                    charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
+                            window.sendEvent(e)
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        let tab = w.state.project?.selectedTab
+                        let kind = tab?.terminal != nil ? "terminal" : tab?.conversation != nil ? "conversation" : "still a new tab"
+                        NSLog("ClaudiaDebugNewTabKey %@: first responder was %@, tab is now %@", key,
+                              String(describing: type(of: window.firstResponder as Any)), kind)
+                    }
+                }
+            }
+        }
         // -ClaudiaDebugQuotes YES: quotes in the open conversation's composer,
         // and a sent prompt with quotes (shown only, not sent).
         if UserDefaults.standard.bool(forKey: "ClaudiaDebugQuotes") {
