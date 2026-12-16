@@ -15,6 +15,13 @@ settings:
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
 
+packages:
+  # Updates (Rap/App/Updater.swift). Its tools (generate_keys,
+  # generate_appcast) are what scripts/release.sh --publish signs with.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.10.1"
+
 targets:
   Rap:
     type: application
@@ -32,6 +39,7 @@ targets:
       # Built by scripts/build-ghostty-vt.sh (commit in Vendor/GHOSTTY_VT_VERSION).
       - framework: Vendor/GhosttyVt.xcframework
         embed: false
+      - package: Sparkle
     info:
       path: Rap/Info.plist
       properties:
@@ -42,6 +50,14 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "Copyright © 2026 Marty Vasquez. All rights reserved."
+        # Updates (Sparkle): the feed is the newest GitHub release's
+        # appcast.xml, published by scripts/release.sh --publish. Checked
+        # hourly; an update downloads quietly and installs when Rap quits.
+        SUFeedURL: https://github.com/martyvasquez/rap/releases/latest/download/appcast.xml
+        SUPublicEDKey: 9xnkrcXQxy4n4HRBQ8dv0fc+AF5GtAJpMPQdlZzXbME=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUScheduledCheckInterval: 3600
     entitlements:
       path: Rap/Rap.entitlements
       properties:

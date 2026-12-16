@@ -15,12 +15,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        // Outside Applications, Rap asks to move there first (it can't update itself otherwise).
+        if AppMover.checkAtLaunch() { return }
         NSApp.mainMenu = MainMenu.make()
         store.load()
+        launched = true
         // Git commands (a commit's hooks) get the user's shell environment.
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
         installKeyMonitor()
+        Updater.shared.start()
         #if DEBUG
         // For screenshots without driving the UI: -RapDebugOpen switcher|git|diff
         switch UserDefaults.standard.string(forKey: "RapDebugOpen") {
@@ -151,7 +155,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// False while Rap quits to move to Applications: nothing was loaded,
+    /// so nothing may be saved over what's there.
+    private var launched = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard launched else { return .terminateNow }
         if store.projects.contains(where: \.hasWorkingConversation) {
             let alert = NSAlert()
             alert.messageText = "Quit Rap?"
@@ -177,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminating = false
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard launched else { return }
         store.save()
         // Claude Code first, all at once (close input, then signals), so
         // quitting waits at most a few seconds however many tabs there are.

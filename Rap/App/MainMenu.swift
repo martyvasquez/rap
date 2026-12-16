@@ -1,19 +1,29 @@
 import AppKit
 
 enum MainMenu {
+    /// Check for Updates…, only where Rap updates itself (not Rap Debug; see Updater).
+    private static func updateItems() -> [NSMenuItem] {
+        guard Updater.isAvailable else { return [] }
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
+        update.target = Updater.shared
+        return [update]
+    }
+
     static func make() -> NSMenu {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Rap"
         let main = NSMenu()
 
-        main.addItem(submenu: NSMenu(title: name, items: [
+        let appItems: [NSMenuItem] = [
             item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+        ] + updateItems() + [
             .separator(),
             item("Hide \(name)", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
             .separator(),
             item("Quit \(name)", #selector(NSApplication.terminate(_:)), "q"),
-        ]))
+        ]
+        main.addItem(submenu: NSMenu(title: name, items: appItems))
 
         main.addItem(submenu: NSMenu(title: "File", items: [
             item("New Tab", #selector(AppDelegate.newTab(_:)), "t"),

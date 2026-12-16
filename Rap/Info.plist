@@ -26,5 +26,15 @@
 	<string>Copyright © 2026 Marty Vasquez. All rights reserved.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/martyvasquez/rap/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>9xnkrcXQxy4n4HRBQ8dv0fc+AF5GtAJpMPQdlZzXbME=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>3600</integer>
 </dict>
 </plist>

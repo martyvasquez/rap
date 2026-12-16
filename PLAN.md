@@ -430,6 +430,20 @@ restore. The split's last pane can't float; if it closes, the frontmost
 floating pane takes its place. Floats are saved with the tab. Not built
 (Rex's polish): morph animations, corner snapping, docking by drag.
 
+## Updates (2026-12-16)
+
+Sparkle, as in Toasty. The released Rap checks
+`github.com/martyvasquez/rap/releases/latest/download/appcast.xml` hourly; an
+update downloads quietly and installs when Rap quits; Rap ▸ Check for Updates…
+installs one now. The feed is signed with the "rap" EdDSA key in the login
+keychain (public half: SUPublicEDKey in project.yml). Rap Debug never updates
+itself (unless RapUpdateFeedURL names a test feed). Outside Applications, Rap
+asks to move there first, since it can't update itself otherwise.
+
+Releasing: `scripts/release.sh --publish` (signs, notarizes, writes the feed,
+makes a GitHub release with Rap.zip, Rap.dmg and deltas). To publish on every
+push to main, as Toasty does: `git config core.hooksPath scripts/hooks`.
+
 ## File paths in conversations (2026-12-16)
 
 A path in Claude's replies (in backticks or not: `Rap/App/x.swift`,
