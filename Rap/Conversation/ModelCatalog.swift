@@ -1,9 +1,10 @@
 import Foundation
 
 /// Claude Code's model list as it last said, kept between launches, so a
-/// conversation's model menu is filled before its agent starts. (An agent
-/// starts on the first prompt: starting one runs the user's SessionStart
-/// hooks and MCP servers, which only looking at a tab shouldn't do.)
+/// restored conversation's model menu is filled before its agent starts. (A
+/// restored one starts on its first prompt: starting runs the user's
+/// SessionStart hooks and MCP servers, which reopening Rap shouldn't do for
+/// every tab. A new conversation starts at once.)
 enum ModelCatalog {
     private static let key = "RapModels"
 

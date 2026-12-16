@@ -1,12 +1,15 @@
 import AppKit
 
 enum MainMenu {
-    /// Check for Updates…, only where Rap updates itself (not Rap Debug; see Updater).
+    /// Check for Updates… (only where Rap updates itself, not Rap Debug; see
+    /// Updater) and Check Claude Setup….
     private static func updateItems() -> [NSMenuItem] {
-        guard Updater.isAvailable else { return [] }
+        let setup = NSMenuItem(title: "Check Claude Setup…", action: #selector(ClaudeSetupMenu.show(_:)), keyEquivalent: "")
+        setup.target = ClaudeSetupMenu.shared
+        guard Updater.isAvailable else { return [setup] }
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
         update.target = Updater.shared
-        return [update]
+        return [update, setup]
     }
 
     static func make() -> NSMenu {

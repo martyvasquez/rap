@@ -430,6 +430,17 @@ restore. The split's last pane can't float; if it closes, the frontmost
 floating pane takes its place. Floats are saved with the tab. Not built
 (Rex's polish): morph animations, corner snapping, docking by drag.
 
+## Claude Code setup check (2026-12-16)
+
+At every launch, as in Toasty (without Node): Claude Code installed, at least
+2.1.348 (what the protocol was checked against), and signed in. Silent when
+all is well; otherwise a sheet with Fix in Terminal (install, update, sign in)
+that closes itself once everything passes. Rap ▸ Check Claude Setup… any time.
+
+New conversations start Claude Code at once, so the model menu and commands
+are there before the first prompt; restored ones still start on their first
+prompt. Full-width conversations are the default.
+
 ## Updates (2026-12-16)
 
 Sparkle, as in Toasty. The released Rap checks

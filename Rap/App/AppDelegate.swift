@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
         installKeyMonitor()
+        ClaudeSetup.checkAtLaunch()
         Updater.shared.start()
         #if DEBUG
         // For screenshots without driving the UI: -RapDebugOpen switcher|git|diff
@@ -107,11 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         // -RapDebugSnapshot /path.png [-RapDebugSnapshotDelay 4]: the
-        // front window's views drawn to an image (no screen capture needed).
+        // front window's views (or its sheet's) drawn to an image (no
+        // screen capture needed).
         if let path = UserDefaults.standard.string(forKey: "RapDebugSnapshot") {
             let delay = UserDefaults.standard.double(forKey: "RapDebugSnapshotDelay")
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
-                guard let view = self.current?.window?.contentView,
+                let window = self.current?.window
+                guard let view = (window?.attachedSheet ?? window)?.contentView,
                       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
@@ -167,14 +170,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = "Claude is still working in some conversations. Quitting stops it; conversations resume when you reopen them."
             alert.addButton(withTitle: "Quit")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+            if alert.runModal() != .alertFirstButtonReturn { ClaudeSetup.quitCancelled(); return .terminateCancel }
         } else if store.anyRunningProcess {
             let alert = NSAlert()
             alert.messageText = "Quit Rap?"
             alert.informativeText = "Programs are still running in some terminal tabs. Quitting stops them."
             alert.addButton(withTitle: "Quit")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+            if alert.runModal() != .alertFirstButtonReturn { ClaudeSetup.quitCancelled(); return .terminateCancel }
         }
         // Saved now: windows may close on the way out, and closing one
         // takes it off the list.
@@ -248,6 +251,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The window that menu commands and shortcuts act on: the key window,
     /// or the one a dropdown panel belongs to.
+    /// The window a sheet (Claude setup) goes on.
+    var frontWindow: NSWindow? { current?.window }
+
     private var current: MainWindowController? {
         let key = NSApp.keyWindow
         let window = (key?.windowController as? MainWindowController) != nil ? key : (key?.parent ?? NSApp.mainWindow)

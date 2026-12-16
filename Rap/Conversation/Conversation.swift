@@ -327,7 +327,7 @@ final class Conversation: ObservableObject, Identifiable {
 
     // MARK: The agent
 
-    /// Starts the agent; the first prompt does this.
+    /// Starts the agent: a new conversation does at once, a restored one on its first prompt.
     func startIfNeeded() {
         guard session == nil, !launching else { return }
         launching = true

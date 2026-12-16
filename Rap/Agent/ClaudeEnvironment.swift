@@ -17,8 +17,10 @@ nonisolated enum ClaudeEnvironment {
 
     /// Calls back on the main actor. A missing `claude` isn't cached, so
     /// installing it doesn't need a relaunch.
+    /// `fresh` asks the login shell again (after installing Claude Code).
     @MainActor
-    static func resolve(_ completion: @escaping (Resolved) -> Void) {
+    static func resolve(fresh: Bool = false, _ completion: @escaping (Resolved) -> Void) {
+        if fresh, waiters.isEmpty { cached = nil }
         if let cached { completion(cached); return }
         waiters.append(completion)
         guard waiters.count == 1 else { return }

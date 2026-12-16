@@ -175,10 +175,15 @@ final class Project: ObservableObject, Identifiable {
 
     /// Turns a pane (the tab's active one by default) into a conversation
     /// (a resumed one with `sessionID`).
+    /// A new conversation (not a restored one or a fork) starts Claude Code
+    /// right away, so its model menu and commands are there before the
+    /// first prompt.
     func openConversation(in tab: Tab, pane: Pane? = nil, sessionID: String? = nil, model: String? = nil, title: String? = nil,
-                          fork: Conversation.ForkSource? = nil) {
-        setContent(.conversation(Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title,
-                                              forkSource: sessionID == nil ? fork : nil)), of: pane ?? tab.activePane, in: tab)
+                          fork: Conversation.ForkSource? = nil, restoring: Bool = false) {
+        let conversation = Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title,
+                                        forkSource: sessionID == nil ? fork : nil)
+        setContent(.conversation(conversation), of: pane ?? tab.activePane, in: tab)
+        if !restoring, sessionID == nil, fork == nil { conversation.startIfNeeded() }
     }
 
     /// "Fork from here": a new tab after `tab` with the conversation up to
@@ -469,7 +474,7 @@ final class Project: ObservableObject, Identifiable {
         if s.kind == "terminal" { openTerminal(in: tab, pane: pane, directory: s.directory) }
         if s.kind == "conversation" {
             let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
-            openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork)
+            openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork, restoring: true)
         }
     }
 
