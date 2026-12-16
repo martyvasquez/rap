@@ -95,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     case "left": w.focusPane(.left)
                     case "up": w.focusPane(.up)
                     case "close": w.closeSelectedTab()
+                    case "float": w.toggleFloat()
+                    case "minimize": p.minimize(tab.activePane, in: tab)
                     default: break
                     }
                 }
@@ -292,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func splitRight(_ sender: Any?) { current?.splitActivePane(.horizontal) }
     @objc func splitDown(_ sender: Any?) { current?.splitActivePane(.vertical) }
     @objc func toggleZoomPane(_ sender: Any?) { current?.toggleZoom() }
+    @objc func toggleFloatPane(_ sender: Any?) { current?.toggleFloat() }
     @objc func focusPaneLeft(_ sender: Any?) { current?.focusPane(.left) }
     @objc func focusPaneRight(_ sender: Any?) { current?.focusPane(.right) }
     @objc func focusPaneUp(_ sender: Any?) { current?.focusPane(.up) }
@@ -311,7 +314,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if item.action == #selector(toggleZoomPane(_:)) {
             item.title = tab?.zoomedPaneID != nil ? "Restore Pane" : "Maximize Pane"
-            return tab?.isSplit == true
+            return tab?.hasTiledSplit == true
+        }
+        if item.action == #selector(toggleFloatPane(_:)) {
+            let floating = tab.map { $0.float($0.activePaneID) != nil } ?? false
+            item.title = floating ? "Dock Pane" : "Float Pane"
+            return floating || tab?.hasTiledSplit == true
         }
         if [#selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)), #selector(focusPaneUp(_:)),
             #selector(focusPaneDown(_:))].contains(item.action) {

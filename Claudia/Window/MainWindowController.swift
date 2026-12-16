@@ -17,6 +17,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private var boxes: [UUID: PaneBox] = [:]
     /// Each tab's panes view, by tab.
     private var tabViews: [UUID: TabPanesView] = [:]
+    /// Each tab's capsules for its minimised panes, by tab.
+    private var taskbars: [UUID: NSView] = [:]
     private var welcome: NSView?
     private var clickMonitor: Any?
     var onClose: ((MainWindowController) -> Void)?
@@ -140,15 +142,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 guard let project, let tab else { return }
                 project.setRatio(ratio, of: split, in: tab, done: done)
             }
+            v.onFloatFrame = { [weak project, weak tab] pane, frame, done in
+                guard let project, let tab else { return }
+                project.setFloatFrame(frame, of: pane, in: tab, done: done)
+            }
             return v
         }()
         tabViews[tab.id] = tabView
-        tabView.update(layout: tab.layout, zoomed: tab.zoomedPaneID, active: tab.activePaneID) { id in
+        let taskbar = taskbars[tab.id] ?? NSHostingView(rootView: FloatTaskbar(tab: tab) { [weak project, weak tab] pane in
+            guard let project, let tab else { return }
+            project.focus(pane, in: tab)
+        })
+        taskbars[tab.id] = taskbar
+        tabView.update(layout: tab.layout, zoomed: tab.zoomedPaneID, active: tab.activePaneID, floats: tab.floats,
+                       taskbar: taskbar) { id in
             self.box(for: tab.pane(id)!, in: tab, project: project)
         }
         // Forget the views of tabs and panes that are gone.
         let liveTabs = Set(project.tabs.map(\.id))
         tabViews = tabViews.filter { liveTabs.contains($0.key) || $0.key == tab.id }
+        taskbars = taskbars.filter { liveTabs.contains($0.key) || $0.key == tab.id }
         let livePanes = Set(project.tabs.flatMap(\.panes).map(\.id))
         boxes = boxes.filter { livePanes.contains($0.key) }
         hosted = hosted.filter { livePanes.contains($0.key) }
@@ -178,8 +191,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                     project.focus(pane, in: tab)
                     project.toggleZoom(tab)
                 },
+                toggleFloat: { [weak self, weak tab] in if let tab { self?.toggleFloat(pane, in: tab) } },
+                minimize: { [weak project, weak tab] in if let project, let tab { project.minimize(pane, in: tab) } },
                 close: { [weak self, weak tab] in if let tab { self?.close(pane, in: tab) } },
-                focus: { [weak project, weak tab] in if let project, let tab { project.focus(pane, in: tab) } })
+                focus: { [weak project, weak tab] in if let project, let tab { project.focus(pane, in: tab) } },
+                drag: { [weak self, weak tab] translation, done in
+                    guard let self, let tab else { return }
+                    self.tabViews[tab.id]?.moveFloat(pane.id, by: translation, done: done)
+                })
             return PaneBox(header: PaneHeader(tab: tab, pane: pane, actions: actions))
         }()
         boxes[pane.id] = box
@@ -325,8 +344,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         project.split(tab, axis: axis)
     }
 
+    func toggleFloat(_ pane: Pane? = nil, in tab: Tab? = nil) {
+        guard let project = state.project, let tab = tab ?? project.selectedTab,
+              let area = tabViews[tab.id]?.bounds else { return }
+        let pane = pane ?? tab.activePane
+        guard tab.float(pane.id) != nil || tab.hasTiledSplit else { NSSound.beep(); return }
+        project.toggleFloat(pane, in: tab, area: area)
+    }
+
     func toggleZoom() {
-        guard let project = state.project, let tab = project.selectedTab, tab.isSplit else { NSSound.beep(); return }
+        guard let project = state.project, let tab = project.selectedTab, tab.hasTiledSplit else { NSSound.beep(); return }
         project.toggleZoom(tab)
     }
 

@@ -53,6 +53,17 @@ final class Tab: ObservableObject, Identifiable {
     @Published fileprivate(set) var layout: PaneLayout
     @Published fileprivate(set) var activePaneID: UUID
     @Published fileprivate(set) var zoomedPaneID: UUID?
+    /// Panes floating over the split as cards, back to front. They aren't in
+    /// `layout`.
+    @Published fileprivate(set) var floats: [Float] = []
+
+    struct Float: Equatable {
+        let pane: UUID
+        /// In the tab's area (flipped: from the top-left).
+        var frame: CGRect
+        /// Shown as a capsule in the tab's bottom-right corner.
+        var minimized = false
+    }
 
     init(id: UUID = UUID(), pane: Pane = Pane()) {
         self.id = id
@@ -64,6 +75,10 @@ final class Tab: ObservableObject, Identifiable {
     var activePane: Pane { panes.first { $0.id == activePaneID } ?? panes[0] }
     func pane(_ id: UUID) -> Pane? { panes.first { $0.id == id } }
     var isSplit: Bool { panes.count > 1 }
+    func float(_ pane: UUID) -> Float? { floats.first { $0.pane == pane } }
+    /// More than one pane in the split itself (not floating): maximise and
+    /// float make sense.
+    var hasTiledSplit: Bool { layout.paneIDs.count > 1 }
 
     /// The active pane's: what the tab shows in the title bar.
     var content: Content { activePane.content }
@@ -177,13 +192,14 @@ final class Project: ObservableObject, Identifiable {
     // MARK: Panes
 
     /// Splits the tab's active pane: a new pane (the chooser) to its right
-    /// or below it, active.
+    /// or below it, active. A floating pane splits the split's last pane.
     @discardableResult
     func split(_ tab: Tab, axis: PaneLayout.Axis) -> Pane {
         objectWillChange.send()
         let pane = Pane()
         tab.panes.append(pane)
-        tab.layout = tab.layout.splitting(tab.activePaneID, axis: axis, new: pane.id)
+        let target = tab.layout.contains(tab.activePaneID) ? tab.activePaneID : tab.layout.paneIDs.last!
+        tab.layout = tab.layout.splitting(target, axis: axis, new: pane.id)
         tab.zoomedPaneID = nil
         tab.activePaneID = pane.id
         return pane
@@ -192,33 +208,94 @@ final class Project: ObservableObject, Identifiable {
     /// Closes a pane; the last one closes its tab.
     func closePane(_ pane: Pane, in tab: Tab, terminate: Bool = true) {
         guard tab.panes.contains(where: { $0.id == pane.id }) else { return }
+        // The split's last pane closing with panes still floating: the
+        // frontmost floating one takes the split.
+        if tab.layout.paneIDs == [pane.id], let top = tab.floats.last {
+            objectWillChange.send()
+            if terminate { pane.terminate() }
+            tab.floats.removeLast()
+            tab.panes.removeAll { $0.id == pane.id }
+            tab.layout = .pane(top.pane)
+            tab.zoomedPaneID = nil
+            tab.activePaneID = top.pane
+            return
+        }
         guard tab.isSplit, let layout = tab.layout.removing(pane.id) else { close(tab, terminate: terminate); return }
         objectWillChange.send()
         if terminate { pane.terminate() }
-        let order = tab.layout.paneIDs
+        let order = tab.layout.paneIDs + tab.floats.map(\.pane)
         tab.panes.removeAll { $0.id == pane.id }
+        tab.floats.removeAll { $0.pane == pane.id }
         tab.layout = layout
         if tab.zoomedPaneID == pane.id { tab.zoomedPaneID = nil }
         if tab.activePaneID == pane.id {
             // The one before it, else the one after.
             let i = order.firstIndex(of: pane.id) ?? 0
-            let rest = layout.paneIDs
+            let rest = layout.paneIDs + tab.floats.filter { !$0.minimized }.map(\.pane)
             tab.activePaneID = order[..<i].last(where: rest.contains) ?? rest.first ?? tab.panes[0].id
         }
     }
 
     func focus(_ pane: Pane, in tab: Tab) {
-        guard tab.activePaneID != pane.id, tab.panes.contains(where: { $0.id == pane.id }) else { return }
+        guard tab.panes.contains(where: { $0.id == pane.id }) else { return }
+        // A floating pane comes to the front (and back from its capsule).
+        if let i = tab.floats.firstIndex(where: { $0.pane == pane.id }),
+           i != tab.floats.count - 1 || tab.floats[i].minimized {
+            objectWillChange.send()
+            var f = tab.floats.remove(at: i)
+            f.minimized = false
+            tab.floats.append(f)
+        }
+        guard tab.activePaneID != pane.id else { return }
         objectWillChange.send()
         tab.activePaneID = pane.id
-        if tab.zoomedPaneID != nil { tab.zoomedPaneID = pane.id }
+        if tab.zoomedPaneID != nil, tab.layout.contains(pane.id) { tab.zoomedPaneID = pane.id }
     }
 
     /// The active pane fills the tab, or back to the split.
     func toggleZoom(_ tab: Tab) {
-        guard tab.isSplit else { return }
+        guard tab.hasTiledSplit, tab.layout.contains(tab.activePaneID) || tab.zoomedPaneID != nil else { return }
         objectWillChange.send()
         tab.zoomedPaneID = tab.zoomedPaneID == nil ? tab.activePaneID : nil
+    }
+
+    // MARK: Floating panes
+
+    /// Floats a pane over the split as a card (`area` is the tab's, for
+    /// where it lands), or docks a floating one back: to the right of the
+    /// split's last pane. The split's last pane can't float.
+    func toggleFloat(_ pane: Pane, in tab: Tab, area: CGRect) {
+        objectWillChange.send()
+        if tab.floats.contains(where: { $0.pane == pane.id }) {
+            tab.floats.removeAll { $0.pane == pane.id }
+            tab.layout = tab.layout.splitting(tab.layout.paneIDs.last!, axis: .horizontal, new: pane.id)
+        } else {
+            guard tab.hasTiledSplit, let layout = tab.layout.removing(pane.id) else { return }
+            tab.layout = layout
+            if tab.zoomedPaneID == pane.id { tab.zoomedPaneID = nil }
+            // Centred, most of the area; each further one a little lower and right.
+            let size = CGSize(width: max(320, area.width * 0.55), height: max(220, area.height * 0.6))
+            let step = CGFloat(tab.floats.count) * 24
+            let frame = CGRect(x: area.midX - size.width / 2 + step, y: area.midY - size.height / 2 + step,
+                               width: size.width, height: size.height)
+            tab.floats.append(Tab.Float(pane: pane.id, frame: frame))
+        }
+        tab.activePaneID = pane.id
+    }
+
+    /// A floating pane moved or resized. Not published while dragging.
+    func setFloatFrame(_ frame: CGRect, of pane: UUID, in tab: Tab, done: Bool) {
+        guard let i = tab.floats.firstIndex(where: { $0.pane == pane }) else { return }
+        tab.floats[i].frame = frame
+        if done { objectWillChange.send() }
+    }
+
+    /// To its capsule in the tab's corner; the active pane moves to the split.
+    func minimize(_ pane: Pane, in tab: Tab) {
+        guard let i = tab.floats.firstIndex(where: { $0.pane == pane.id }) else { return }
+        objectWillChange.send()
+        tab.floats[i].minimized = true
+        if tab.activePaneID == pane.id, let first = tab.layout.paneIDs.first { tab.activePaneID = first }
     }
 
     /// A divider dragged. Not published while dragging (the panes are laid
@@ -297,6 +374,14 @@ final class Project: ObservableObject, Identifiable {
         var panes: [SavedTab]?
         var layout: PaneLayout.Saved?
         var activePane: Int?
+        /// Floating panes, back to front: which pane, where, minimised.
+        var floats: [SavedFloat]?
+    }
+
+    struct SavedFloat: Codable {
+        var pane: Int
+        var x, y, width, height: Double
+        var minimized: Bool?
     }
 
     /// A pane as saved. A diff isn't kept: a split's diff pane comes back
@@ -316,12 +401,18 @@ final class Project: ObservableObject, Identifiable {
             // A lone diff tab is a view of the moment: not kept.
             return tab.activePane.diffPath == nil ? savedPane(tab.activePane) : nil
         }
-        let order = tab.layout.paneIDs
+        let order = tab.layout.paneIDs + tab.floats.map(\.pane)
         var s = savedPane(tab.activePane)
         let panes = order.compactMap(tab.pane)
         s.panes = panes.map(savedPane)
         s.layout = tab.layout.saved { order.firstIndex(of: $0) ?? 0 }
         s.activePane = order.firstIndex(of: tab.activePaneID)
+        s.floats = tab.floats.compactMap { f in
+            order.firstIndex(of: f.pane).map {
+                SavedFloat(pane: $0, x: f.frame.minX, y: f.frame.minY, width: f.frame.width, height: f.frame.height,
+                           minimized: f.minimized ? true : nil)
+            }
+        }
         return s
     }
 
@@ -357,7 +448,15 @@ final class Project: ObservableObject, Identifiable {
             }
             tab.panes = panes
             tab.layout = layout
-            for (p, ps) in zip(panes, saved) { restore(ps, into: p, of: tab) }
+            tab.floats = (s.floats ?? []).compactMap { f in
+                guard panes.indices.contains(f.pane), !layout.contains(panes[f.pane].id) else { return nil }
+                return Tab.Float(pane: panes[f.pane].id, frame: CGRect(x: f.x, y: f.y, width: f.width, height: f.height),
+                                 minimized: f.minimized ?? false)
+            }
+            // Every pane is in the split or floating; others are dropped.
+            let placed = Set(layout.paneIDs + tab.floats.map(\.pane))
+            tab.panes = panes.filter { placed.contains($0.id) }
+            for (p, ps) in zip(panes, saved) where placed.contains(p.id) { restore(ps, into: p, of: tab) }
             if let a = s.activePane, panes.indices.contains(a) { tab.activePaneID = panes[a].id }
         }
         if tabs.isEmpty { addTab(select: false) }

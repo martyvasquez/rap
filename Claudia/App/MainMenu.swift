@@ -48,6 +48,7 @@ enum MainMenu {
             item("Split Right", #selector(AppDelegate.splitRight(_:)), "d"),
             item("Split Down", #selector(AppDelegate.splitDown(_:)), "D"),
             item("Maximize Pane", #selector(AppDelegate.toggleZoomPane(_:)), "\r", [.command, .shift]),
+            item("Float Pane", #selector(AppDelegate.toggleFloatPane(_:)), "f", [.command, .option]),
             .separator(),
             item("Select Pane Left", #selector(AppDelegate.focusPaneLeft(_:)), String(UnicodeScalar(NSLeftArrowFunctionKey)!), [.command, .option]),
             item("Select Pane Right", #selector(AppDelegate.focusPaneRight(_:)), String(UnicodeScalar(NSRightArrowFunctionKey)!), [.command, .option]),

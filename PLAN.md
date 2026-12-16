@@ -419,8 +419,14 @@ Each tab holds panes, as in Rex. Built so far (step 1):
 - The branch builds as "Claudia Panes" (own bundle ID and state) into
   `build/DerivedData-panes`; put the name back before merging.
 
-Step 2, float: a pane as a card over the tab (move, resize, stacking),
-minimised to a capsule in the tab's bottom-right corner.
+Step 2, float (built): ⌥⌘F or the header's float button turns a pane into
+a card over the split (shadowed), moved by its header, resized by its
+bottom-right corner, kept inside the tab; a click brings it to the front.
+Its header: dock (back into the split, right of its last pane), minimise,
+close. Minimised, it's a capsule in the tab's bottom-right corner; click to
+restore. The split's last pane can't float; if it closes, the frontmost
+floating pane takes its place. Floats are saved with the tab. Not built
+(Rex's polish): morph animations, corner snapping, docking by drag.
 
 ## Testing
 
