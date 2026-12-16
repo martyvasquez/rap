@@ -21,6 +21,9 @@ extension Conversation {
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { continue }
             if entry["isSidechain"] as? Bool == true || entry["isCompactSummary"] as? Bool == true { continue }
             if entry["isMeta"] as? Bool == true { continue }
+            // Renames (/rename) name the tab; they aren't part of the conversation.
+            if line.range(of: Data("<command-name>/rename</command-name>".utf8)) != nil
+                || line.range(of: Data("Session renamed to:".utf8)) != nil { continue }
             switch entry["type"] as? String {
             case "user", "assistant":
                 let before = items.count

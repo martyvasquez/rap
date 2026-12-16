@@ -104,6 +104,7 @@ private struct TabStrip: View {
                                 TabButton(tab: tab, selected: tab.id == project.selectedTabID, width: width,
                                           shortcut: i == project.tabs.count - 1 ? "⌘9" : i < 8 ? "⌘\(i + 1)" : nil,
                                           select: { project.select(tab) },
+                                          rename: { project.rename(tab, to: $0) },
                                           close: { actions.closeTab(tab) },
                                           closeOthers: { actions.closeOtherTabs(tab) })
                                     .id(tab.id)
@@ -141,25 +142,26 @@ struct TabButton: View {
     /// ⌘1…⌘8, ⌘9 for the last tab (as the shortcut works).
     let shortcut: String?
     let select: () -> Void
+    let rename: (String) -> Void
     let close: () -> Void
     let closeOthers: () -> Void
     @State private var hovering = false
+    @State private var renaming = false
 
     var body: some View {
         Group {
-            switch tab.content {
-            case .new:
-                Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
-            case .terminal(let session):
-                TerminalTabLabel(session: session, selected: selected)
-            case .conversation(let conversation):
-                ConversationTabLabel(conversation: conversation, selected: selected)
-            case .diff(let path):
+            if renaming {
+                RenameField(editing: $renaming, initial: name, font: Theme.control, commit: rename)
+            } else if let custom = tab.customName {
                 HStack(spacing: 6) {
-                    Text("±").font(Theme.codeControl)
-                    Text((path as NSString).lastPathComponent).font(Theme.codeControl)
+                    if tab.terminal != nil {
+                        PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
+                    }
+                    Text(custom).font(Theme.control)
                 }
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
+            } else {
+                automaticLabel
             }
         }
         .lineLimit(1)
@@ -171,7 +173,7 @@ struct TabButton: View {
         .background(selected ? Theme.activeTab : hovering ? Theme.hover : .clear,
                     in: RoundedRectangle(cornerRadius: Theme.controlRadius))
         .overlay(alignment: .trailing) {
-            if hovering {
+            if hovering && !renaming {
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondary)
                         .frame(width: 16, height: 16)
@@ -186,10 +188,46 @@ struct TabButton: View {
         .contentShape(Rectangle())
         .help(tooltip)
         .onTapGesture(perform: select)
+        .holdToRename {
+            select()
+            renaming = true
+        }
         .onHover { hovering = $0 }
         .contextMenu {
+            Button("Rename…") { select(); renaming = true }
+            Divider()
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers)
+        }
+    }
+
+    /// The name as shown (what renaming starts from).
+    private var name: String {
+        if let custom = tab.customName { return custom }
+        switch tab.content {
+        case .new: return "New Tab"
+        case .terminal(let s): return tab.activePane.customName ?? s.program ?? TerminalTabLabel.shell
+        case .conversation(let c): return c.displayTitle
+        case .diff(let path): return (path as NSString).lastPathComponent
+        }
+    }
+
+    @ViewBuilder private var automaticLabel: some View {
+        Group {
+            switch tab.content {
+            case .new:
+                Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
+            case .terminal(let session):
+                TerminalTabLabel(session: session, selected: selected, name: tab.activePane.customName)
+            case .conversation(let conversation):
+                ConversationTabLabel(conversation: conversation, selected: selected)
+            case .diff(let path):
+                HStack(spacing: 6) {
+                    Text("±").font(Theme.codeControl)
+                    Text((path as NSString).lastPathComponent).font(Theme.codeControl)
+                }
+                .foregroundStyle(selected ? Theme.text : Theme.secondary)
+            }
         }
     }
 }
@@ -256,12 +294,14 @@ private struct ConversationTabLabel: View {
 struct TerminalTabLabel: View {
     @ObservedObject var session: TerminalSession
     let selected: Bool
+    /// The pane's name given by hand, in place of what's running.
+    var name: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
             PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                 .frame(width: 12, height: 12)
-            Text(session.program ?? Self.shell).font(Theme.codeControl)
+            Text(name ?? session.program ?? Self.shell).font(name == nil ? Theme.codeControl : Theme.control)
         }
         .foregroundStyle(selected ? Theme.text : Theme.secondary)
 
@@ -323,7 +363,7 @@ struct WindowDragArea: NSViewRepresentable {
 extension TabButton {
     /// What the tab is, then its key: "zsh · ~/Development/claudia (⌘2)".
     var tooltip: String {
-        let what: String
+        var what: String
         switch tab.content {
         case .new: what = "New Tab"
         case .terminal(let s): what = "\(s.program ?? TerminalTabLabel.shell) · \((s.directory as NSString).abbreviatingWithTildeInPath)"
@@ -331,6 +371,7 @@ extension TabButton {
             what = c.displayTitle + (c.needsInput ? " · waiting for you" : c.phase == .working ? " · working" : "")
         case .diff(let path): what = path
         }
+        if let custom = tab.customName { what = custom + " · " + what }
         return shortcut.map { "\(what) (\($0))" } ?? what
     }
 }

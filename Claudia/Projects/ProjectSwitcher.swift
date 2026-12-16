@@ -21,6 +21,10 @@ struct ProjectSwitcher: View {
     let actions: SwitcherActions
 
     @State private var highlighted: UUID?
+    /// Renaming in place (hold a name): the project or group, by id.
+    @State private var renaming: UUID?
+    /// A hold just started renaming: the click that ends it does nothing else.
+    @State private var swallowClick = false
     /// The row a drag is over ("p-<id>" or "g-<id>"), and which half: the
     /// drop goes above it or below it.
     @State private var dropTarget: String?
@@ -112,12 +116,23 @@ struct ProjectSwitcher: View {
 
     private func groupHeader(_ g: ProjectGroup, count: Int) -> some View {
         Button {
+            if swallowClick { swallowClick = false; return }
+            guard renaming != g.id else { return }
             var changed = g
             changed.collapsed.toggle()
             store.update(changed)
         } label: {
             HStack(spacing: 8) {
-                Text(g.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                if renaming == g.id {
+                    RenameField(editing: renamingBinding(g.id), initial: g.name, font: .system(size: 11, weight: .semibold)) { name in
+                        let n = name.trimmingCharacters(in: .whitespaces)
+                        guard !n.isEmpty else { return }
+                        var changed = g; changed.name = n; store.update(changed)
+                    }
+                } else {
+                    Text(g.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                        .holdToRename { startRename(g.id) }
+                }
                 Spacer(minLength: 8)
                 if g.collapsed { Text("\(count)").font(Theme.shortcut).foregroundStyle(Theme.secondary) }
                 Image(systemName: g.collapsed ? "chevron.right" : "chevron.down")
@@ -145,7 +160,11 @@ struct ProjectSwitcher: View {
     private func projectRow(_ p: Project, number: Int?) -> some View {
         let current = p.id == state.project?.id
         let lit = p.id == highlighted
-        return Button { actions.open(p) } label: {
+        return Button {
+            if swallowClick { swallowClick = false; return }
+            guard renaming != p.id else { return }
+            actions.open(p)
+        } label: {
             HStack(spacing: 8) {
                 Group {
                     if current {
@@ -155,8 +174,15 @@ struct ProjectSwitcher: View {
                     }
                 }
                 .frame(width: 16)
-                Text(p.name).font(current ? Theme.controlMedium : Theme.control).foregroundStyle(Theme.text).lineLimit(1)
-                    .truncationMode(.tail)
+                if renaming == p.id {
+                    RenameField(editing: renamingBinding(p.id), initial: p.name, font: current ? Theme.controlMedium : Theme.control) {
+                        store.rename(p, to: $0)
+                    }
+                } else {
+                    Text(p.name).font(current ? Theme.controlMedium : Theme.control).foregroundStyle(Theme.text).lineLimit(1)
+                        .truncationMode(.tail)
+                        .holdToRename { startRename(p.id) }
+                }
                 Spacer(minLength: 8)
                 Text(number.map { "⌘\($0)" } ?? "").font(Theme.shortcut).foregroundStyle(Theme.secondary)
                     .frame(width: 26, alignment: .trailing)
@@ -194,6 +220,17 @@ struct ProjectSwitcher: View {
             Divider()
             Button("Remove") { actions.remove(p) }
         }
+    }
+
+    // MARK: Renaming in place
+
+    private func startRename(_ id: UUID) {
+        swallowClick = true
+        renaming = id
+    }
+
+    private func renamingBinding(_ id: UUID) -> Binding<Bool> {
+        Binding(get: { renaming == id }, set: { if !$0, renaming == id { renaming = nil } })
     }
 
     // MARK: Drag and drop

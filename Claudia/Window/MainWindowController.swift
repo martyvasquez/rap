@@ -195,6 +195,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 minimize: { [weak project, weak tab] in if let project, let tab { project.minimize(pane, in: tab) } },
                 close: { [weak self, weak tab] in if let tab { self?.close(pane, in: tab) } },
                 focus: { [weak project, weak tab] in if let project, let tab { project.focus(pane, in: tab) } },
+                rename: { [weak project, weak tab] name in if let project, let tab { project.rename(pane, in: tab, to: name) } },
                 drag: { [weak self, weak tab] translation, done in
                     guard let self, let tab else { return }
                     self.tabViews[tab.id]?.moveFloat(pane.id, by: translation, done: done)

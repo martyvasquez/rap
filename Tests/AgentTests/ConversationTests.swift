@@ -183,6 +183,30 @@ import Testing
         #expect(tool.toolName == "Write" && tool.result == "You rejected this." && tool.resultIsError)
     }
 
+    @Test func renamingSendsASilentRenameOnceIdle() async throws {
+        conversation.post("hi")
+        await settle()
+        echo()
+        // Renamed mid-turn: it waits for the turn to end.
+        conversation.rename("heading-rename")
+        #expect(conversation.title == "heading-rename")
+        #expect(users.count == 1)
+        reply("Hello")
+        result()
+        await settle()
+        let rename = try #require(users.last)
+        #expect((rename["message"] as? JSONObject)?["content"] as? String == "/rename heading-rename")
+        let before = conversation.items.count
+        // What Claude Code answers isn't part of the conversation.
+        transport.feed(["type": "user", "isReplay": true, "uuid": rename["uuid"]!,
+                        "message": ["role": "user", "content": "<command-name>/rename</command-name><command-args>heading-rename</command-args>"]])
+        transport.feed(["type": "system", "subtype": "local_command_output", "content": "Session renamed to: heading-rename"])
+        transport.feed(["type": "result", "subtype": "success", "is_error": false, "result": "Session renamed to: heading-rename"])
+        await settle()
+        #expect(conversation.items.count == before)
+        #expect(conversation.phase == .idle && conversation.silentCommands == 0)
+    }
+
     @Test func savedTranscriptIsShownOnResume() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-config-\(UUID().uuidString.prefix(6))")
         let project = dir.appendingPathComponent("projects/-tmp-x")

@@ -426,6 +426,21 @@ restore. The split's last pane can't float; if it closes, the frontmost
 floating pane takes its place. Floats are saved with the tab. Not built
 (Rex's polish): morph animations, corner snapping, docking by drag.
 
+## Renaming in place (2026-12-16)
+
+Hold a name for half a second (without moving): it becomes a text field.
+Return or clicking away saves; Esc cancels; an empty name goes back to the
+automatic one. Projects and groups (in the dropdown), tabs, and pane
+headers; Rename… is also in their right-click menus. A tab renamed keeps
+its name whichever pane is active. Renaming a conversation also renames its
+Claude Code session (`/rename`, sent when Claude is idle; its echo and
+output aren't shown, and transcripts skip them). Names are saved.
+
+## App icon
+
+`Claudia/Resources/Assets.xcassets/AppIcon.appiconset`: the four-point star
+on a violet-to-blue gradient, every macOS size made from the 1024 px original.
+
 ## Testing
 
 - **Recorded replays from milestone 2.** Record real `claude` sessions as

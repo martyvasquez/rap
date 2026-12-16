@@ -86,6 +86,11 @@ final class Conversation: ObservableObject, Identifiable {
     private var pendingMode: String?
     private var stopping = false
 
+    /// A name waiting to be sent to Claude Code (/rename) when it's idle.
+    internal var pendingName: String?
+    /// /rename commands sent by Claudia: their echo and output aren't shown.
+    internal var silentCommands = 0
+
     // Turn bookkeeping (see MessageReader.swift)
     /// Prompts sent from here, until Claude Code echoes them.
     internal var sentPrompts: Set<String> = []
@@ -177,6 +182,23 @@ final class Conversation: ObservableObject, Identifiable {
         attachments = []
         quotes = []
         post(text, images: images)
+    }
+
+    /// Names the conversation, and its Claude Code session (as /rename does),
+    /// now if Claude is idle, else as soon as it is.
+    func rename(_ name: String) {
+        title = name
+        pendingName = name
+        sendPendingName()
+    }
+
+    internal func sendPendingName() {
+        guard let name = pendingName, let session, isReady, phase == .idle, !turnRunning, requests.isEmpty else { return }
+        pendingName = nil
+        let uuid = UUID().uuidString.lowercased()
+        sentPrompts.insert(uuid)
+        silentCommands += 1
+        session.send(text: "/rename \(name)", images: [], uuid: uuid)
     }
 
     /// Puts the keyboard back in the message (after a comment).
@@ -341,6 +363,7 @@ final class Conversation: ObservableObject, Identifiable {
             for p in waiting { session.send(text: p.text, images: p.images, uuid: p.uuid) }
             if waiting.isEmpty, phase == .starting { phase = .idle }
             refreshContextUsage()
+            sendPendingName()
         } catch {
             launching = false
             let stillRunning = session
@@ -424,6 +447,7 @@ final class Conversation: ObservableObject, Identifiable {
         interrupted = false
         requests.removeAll()
         phase = .idle
+        DispatchQueue.main.async { [weak self] in self?.sendPendingName() }
     }
 
     internal func markTurnEnd(at date: Date?, duration: Int?) {

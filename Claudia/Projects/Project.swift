@@ -14,6 +14,9 @@ final class Pane: ObservableObject, Identifiable {
 
     let id: UUID
     @Published fileprivate(set) var content: Content
+    /// A name given by hand (a terminal's; a conversation's name is the
+    /// conversation's own). Nil: the automatic one.
+    @Published fileprivate(set) var customName: String?
 
     init(id: UUID = UUID(), content: Content = .new) {
         self.id = id
@@ -50,6 +53,9 @@ final class Tab: ObservableObject, Identifiable {
 
     let id: UUID
     @Published fileprivate(set) var panes: [Pane]
+    /// A name given by hand: the tab keeps it whichever pane is active.
+    /// Nil: the active pane's name.
+    @Published fileprivate(set) var customName: String?
     @Published fileprivate(set) var layout: PaneLayout
     @Published fileprivate(set) var activePaneID: UUID
     @Published fileprivate(set) var zoomedPaneID: UUID?
@@ -187,6 +193,31 @@ final class Project: ObservableObject, Identifiable {
                 self.closePane(pane, in: tab, terminate: false)
             }
         }
+    }
+
+    // MARK: Names
+
+    /// A tab's own name; empty goes back to its active pane's.
+    func rename(_ tab: Tab, to name: String) {
+        objectWillChange.send()
+        tab.customName = Self.clean(name)
+    }
+
+    /// A pane's name; empty goes back to the automatic one. A conversation's
+    /// is the conversation's own, and its Claude Code session is renamed too.
+    func rename(_ pane: Pane, in tab: Tab, to name: String) {
+        objectWillChange.send()
+        tab.objectWillChange.send()
+        if let c = pane.conversation {
+            if let n = Self.clean(name) { c.rename(n) }
+        } else {
+            pane.customName = Self.clean(name)
+        }
+    }
+
+    private static func clean(_ s: String) -> String? {
+        let t = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
     }
 
     // MARK: Panes
@@ -376,6 +407,9 @@ final class Project: ObservableObject, Identifiable {
         var activePane: Int?
         /// Floating panes, back to front: which pane, where, minimised.
         var floats: [SavedFloat]?
+        /// Names given by hand: the pane's (a terminal's), and the tab's.
+        var name: String?
+        var tabName: String?
     }
 
     struct SavedFloat: Codable {
@@ -389,7 +423,7 @@ final class Project: ObservableObject, Identifiable {
     private static func savedPane(_ pane: Pane) -> SavedTab {
         switch pane.content {
         case .new, .diff: SavedTab(kind: "new")
-        case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
+        case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory, name: pane.customName)
         case .conversation(let c):
             SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title,
                      forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
@@ -399,7 +433,10 @@ final class Project: ObservableObject, Identifiable {
     private static func savedTab(_ tab: Tab) -> SavedTab? {
         guard tab.isSplit else {
             // A lone diff tab is a view of the moment: not kept.
-            return tab.activePane.diffPath == nil ? savedPane(tab.activePane) : nil
+            guard tab.activePane.diffPath == nil else { return nil }
+            var s = savedPane(tab.activePane)
+            s.tabName = tab.customName
+            return s
         }
         let order = tab.layout.paneIDs + tab.floats.map(\.pane)
         var s = savedPane(tab.activePane)
@@ -407,6 +444,7 @@ final class Project: ObservableObject, Identifiable {
         s.panes = panes.map(savedPane)
         s.layout = tab.layout.saved { order.firstIndex(of: $0) ?? 0 }
         s.activePane = order.firstIndex(of: tab.activePaneID)
+        s.tabName = tab.customName
         s.floats = tab.floats.compactMap { f in
             order.firstIndex(of: f.pane).map {
                 SavedFloat(pane: $0, x: f.frame.minX, y: f.frame.minY, width: f.frame.width, height: f.frame.height,
@@ -418,6 +456,7 @@ final class Project: ObservableObject, Identifiable {
 
     /// Sets a restored pane's content.
     private func restore(_ s: SavedTab, into pane: Pane, of tab: Tab) {
+        pane.customName = s.name
         if s.kind == "terminal" { openTerminal(in: tab, pane: pane, directory: s.directory) }
         if s.kind == "conversation" {
             let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
@@ -435,6 +474,7 @@ final class Project: ObservableObject, Identifiable {
         self.init(id: saved.id, path: saved.path, name: saved.name, groupID: saved.groupID)
         for s in saved.tabs {
             let tab = addTab(select: false)
+            tab.customName = s.tabName
             guard let saved = s.panes, saved.count > 1, let savedLayout = s.layout else {
                 restore(s, into: tab.activePane, of: tab)
                 continue

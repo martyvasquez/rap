@@ -10,6 +10,8 @@ struct PaneActions {
     var minimize: () -> Void
     var close: () -> Void
     var focus: () -> Void
+    /// The pane renamed (held title): empty goes back to the automatic name.
+    var rename: (String) -> Void
     /// A floating pane's header dragged (window points; `done` on release).
     var drag: (CGSize, Bool) -> Void
 }
@@ -388,10 +390,21 @@ struct PaneHeader: View {
     private var active: Bool { tab.activePaneID == pane.id }
     private var zoomed: Bool { tab.zoomedPaneID == pane.id }
     private var floating: Bool { tab.float(pane.id) != nil }
+    @State private var renaming = false
 
     var body: some View {
         HStack(spacing: 8) {
-            PaneTitle(pane: pane, bright: active || !tab.isSplit, inSplit: tab.isSplit)
+            if renaming {
+                RenameField(editing: $renaming, initial: PaneTitle.name(of: pane, inSplit: tab.isSplit),
+                            font: .system(size: 13, weight: .medium), commit: actions.rename)
+                    .frame(maxWidth: 320)
+            } else {
+                PaneTitle(pane: pane, bright: active || !tab.isSplit, inSplit: tab.isSplit)
+                    .holdToRename {
+                        actions.focus()
+                        renaming = true
+                    }
+            }
             Spacer(minLength: 8)
             if active {
                 HStack(spacing: 2) {
@@ -416,6 +429,7 @@ struct PaneHeader: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture(perform: actions.focus)
+        .contextMenu { Button("Rename…") { actions.focus(); renaming = true } }
         // A floating pane moves by its header.
         .gesture(floating ? DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .onChanged { actions.drag($0.translation, false) }
@@ -442,17 +456,29 @@ struct PaneTitle: View {
     let bright: Bool
     var inSplit = false
 
+    /// The name as shown (what renaming starts from).
+    static func name(of pane: Pane, inSplit: Bool) -> String {
+        if let c = pane.conversation { return c.displayTitle }
+        if let custom = pane.customName { return custom }
+        switch pane.content {
+        case .new: return inSplit ? "New Pane" : "New Tab"
+        case .terminal(let s): return s.program ?? TerminalTabLabel.shell
+        case .diff(let path): return (path as NSString).lastPathComponent
+        case .conversation(let c): return c.displayTitle
+        }
+    }
+
     var body: some View {
         Group {
             switch pane.content {
             case .new:
-                label(Image(systemName: "plus.square").font(.system(size: 12)), inSplit ? "New Pane" : "New Tab", nil)
+                label(Image(systemName: "plus.square").font(.system(size: 12)), pane.customName ?? (inSplit ? "New Pane" : "New Tab"), nil)
             case .terminal(let session):
-                TerminalTitle(session: session, bright: bright)
+                TerminalTitle(session: session, bright: bright, name: pane.customName)
             case .conversation(let c):
                 ConversationTitle(conversation: c, bright: bright)
             case .diff(let path):
-                label(Text("±").font(Theme.codeControl), (path as NSString).lastPathComponent,
+                label(Text("±").font(Theme.codeControl), pane.customName ?? (path as NSString).lastPathComponent,
                       (path as NSString).deletingLastPathComponent)
             }
         }
@@ -470,11 +496,12 @@ struct PaneTitle: View {
     private struct TerminalTitle: View {
         @ObservedObject var session: TerminalSession
         let bright: Bool
+        var name: String? = nil
         var body: some View {
             HStack(spacing: 7) {
                 PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     .frame(width: 13, height: 13).foregroundStyle(Theme.secondary)
-                Text(session.program ?? TerminalTabLabel.shell).font(.system(size: 13, weight: .medium))
+                Text(name ?? session.program ?? TerminalTabLabel.shell).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(bright ? Theme.text : Theme.secondary)
                 Text((session.directory as NSString).abbreviatingWithTildeInPath).font(.system(size: 13))
                     .foregroundStyle(Theme.faint).truncationMode(.head)

@@ -83,7 +83,9 @@ extension Conversation {
         case "status":
             status = (m["status"] as? String) == "compacting" ? "Compacting conversation…" : nil
         case "local_command_output":
-            if let text = m["content"] as? String, !text.isEmpty { append(.notice, text) }
+            guard let text = m["content"] as? String, !text.isEmpty else { return }
+            if silentCommands > 0, text.contains("Session renamed") { return }
+            append(.notice, text)
         case "api_retry":
             status = "Retrying\((m["attempt"] as? Int).map { " (attempt \($0))" } ?? "")…"
         case "informational":
@@ -119,6 +121,9 @@ extension Conversation {
         }
         // Context Claude Code adds (reminders, notices) isn't shown.
         if m["isMeta"] as? Bool == true { return }
+        // Claudia's own /rename, and what it printed.
+        if live, silentCommands > 0, let text = message["content"] as? String,
+           text.contains("<command-name>/rename</command-name>") || text.contains("Session renamed") { return }
         if let text = message["content"] as? String {
             if !live || replay { userText(text) }
             return
@@ -161,6 +166,11 @@ extension Conversation {
     }
 
     private func readResult(_ m: JSONObject) {
+        // Claudia's own /rename finished: not a turn of the conversation.
+        if silentCommands > 0, (m["result"] as? String)?.hasPrefix("Session renamed") == true {
+            silentCommands -= 1
+            return
+        }
         finishStreaming()
         status = nil
         let subtype = m["subtype"] as? String ?? ""
