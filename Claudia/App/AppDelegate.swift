@@ -1,0 +1,163 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static private(set) var shared: AppDelegate!
+
+    private let store = ProjectStore.shared
+    private var windows: [MainWindowController] = []
+    private var keyMonitor: Any?
+
+    override init() {
+        super.init()
+        AppDelegate.shared = self
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        NSApp.mainMenu = MainMenu.make()
+        store.load()
+        restoreWindows()
+        installKeyMonitor()
+        #if DEBUG
+        // For screenshots without driving the UI: -ClaudiaDebugOpen switcher
+        if UserDefaults.standard.string(forKey: "ClaudiaDebugOpen") == "switcher" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
+        }
+        #endif
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { newWindow(nil) }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if store.anyRunningProcess {
+            let alert = NSAlert()
+            alert.messageText = "Quit Claudia?"
+            alert.informativeText = "Programs are still running in some terminal tabs. Quitting stops them."
+            alert.addButton(withTitle: "Quit")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        }
+        // Saved now: windows may close on the way out, and closing one
+        // takes it off the list.
+        terminating = true
+        store.save(windows: windows.map(\.saved))
+        return .terminateNow
+    }
+
+    private var terminating = false
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.save()
+        for p in store.projects { p.terminateAll() }
+    }
+
+    // MARK: Windows
+
+    private func restoreWindows() {
+        var shown = Set<UUID>()
+        for saved in store.savedWindows {
+            let project = store.project(id: saved.projectID)
+            if let id = project?.id {
+                if shown.contains(id) { continue }
+                shown.insert(id)
+            }
+            makeWindow(project: project, frame: saved.frame.map(NSRectFromString))
+        }
+        if windows.isEmpty { makeWindow(project: store.projects.first, frame: nil) }
+    }
+
+    @discardableResult
+    private func makeWindow(project: Project?, frame: NSRect?) -> MainWindowController {
+        let controller = MainWindowController(project: project, frame: frame)
+        controller.onClose = { [weak self] c in
+            guard let self, !self.terminating else { return }
+            self.windows.removeAll { $0 === c }
+            self.store.save(windows: self.windows.map(\.saved))
+        }
+        windows.append(controller)
+        controller.showWindow(nil)
+        return controller
+    }
+
+    /// Shows `project` in `controller`'s window, or a new window if nil. A
+    /// project already open in another window is brought forward there.
+    func open(_ project: Project, in controller: MainWindowController?) {
+        if let other = windows.first(where: { $0.state.project?.id == project.id }) {
+            other.show(project)
+            return
+        }
+        if let controller {
+            controller.show(project)
+        } else {
+            makeWindow(project: project, frame: nil)
+        }
+        store.save(windows: windows.map(\.saved))
+    }
+
+    /// Windows showing a project that's going away switch to another.
+    func projectWillBeRemoved(_ project: Project) {
+        for w in windows where w.state.project?.id == project.id {
+            let shown = Set(windows.compactMap { $0.state.project?.id })
+            w.state.project = store.projects.first { $0.id != project.id && !shown.contains($0.id) }
+        }
+    }
+
+    /// The window that menu commands and shortcuts act on: the key window,
+    /// or the one a dropdown panel belongs to.
+    private var current: MainWindowController? {
+        let key = NSApp.keyWindow
+        let window = (key?.windowController as? MainWindowController) != nil ? key : (key?.parent ?? NSApp.mainWindow)
+        if let c = window?.windowController as? MainWindowController { return c }
+        // Nothing key (the app just started, or is in the background): the front window.
+        let front = NSApp.orderedWindows.first { $0.windowController is MainWindowController }
+        return front?.windowController as? MainWindowController ?? windows.last
+    }
+
+    // MARK: ⌘1…⌘9: projects while the switcher is open, tabs otherwise (as Rex)
+
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let flags = e.modifierFlags.intersection([.command, .shift, .option, .control])
+            guard flags == .command, let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n),
+                  let w = self?.current else { return e }
+            if w.state.switcherOpen { w.openSwitcherProject(number: n) } else { w.selectTab(number: n) }
+            return nil
+        }
+    }
+
+    // MARK: Menu actions
+
+    @objc func newWindow(_ sender: Any?) {
+        let shown = Set(windows.compactMap { $0.state.project?.id })
+        let project = store.projects.first { !shown.contains($0.id) }
+        makeWindow(project: project, frame: nil)
+    }
+
+    @objc func newTab(_ sender: Any?) {
+        if let w = current { w.newTab() } else { newWindow(nil) }
+    }
+
+    @objc func newTerminalTab(_ sender: Any?) { current?.newTerminalTab() }
+
+    @objc func newProject(_ sender: Any?) {
+        FloatingPanel.shared.close()
+        if let w = current { w.newProject() } else { makeWindow(project: nil, frame: nil).newProject() }
+    }
+
+    @objc func closeTab(_ sender: Any?) {
+        if FloatingPanel.shared.isOpen { FloatingPanel.shared.close(); return }
+        if let w = current { w.closeSelectedTab() } else { NSApp.keyWindow?.performClose(nil) }
+    }
+
+    @objc func closeWindow(_ sender: Any?) {
+        FloatingPanel.shared.close()
+        (current?.window ?? NSApp.keyWindow)?.performClose(nil)
+    }
+
+    @objc func showSwitcher(_ sender: Any?) { current?.toggleSwitcher() }
+    @objc func nextTab(_ sender: Any?) { current?.selectNeighbourTab(1) }
+    @objc func previousTab(_ sender: Any?) { current?.selectNeighbourTab(-1) }
+}

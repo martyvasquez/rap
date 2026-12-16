@@ -52,6 +52,9 @@ tools). Two sets of three 1280×800 artboards:
   `Mono.dc.html` "Monospace, Rex-style", `MonoGroups.dc.html`,
   `MonoGit.dc.html`. Despite the name it now uses the two-typeface blend
   below.
+- Since added to the canvas: `MonoPermission.dc.html` and
+  `MonoQuestion.dc.html`, the permission prompt and Claude's questions in
+  the monospace style. Read them before milestone 2.
 - An earlier all-SF Pro set (`Main`, `Groups`, `GitPopover`) with the same
   structure, a 52 px bar, blue user bubbles and a rounder composer. Kept
   for reference only.
@@ -245,6 +248,29 @@ events) so a second agent can be added later without touching the views.
 1. **Skeleton.** `project.yml`, app shell, one window styled per Design
    (title bar tabs, project switcher), projects and groups, terminal
    tabs. Usable as a terminal app.
+
+   **Built** (2026-12-16; needs hands-on testing). Decisions made on the way:
+   - **Window model.** A project's tabs belong to the project, not the
+     window, and keep running while another project is shown. A project
+     shows in one window at a time: opening it elsewhere brings its window
+     forward (a terminal's view can only be in one place).
+   - **Projects are Claudia's own code** (`Claudia/Projects/`), not a trim
+     of Toasty's `Workspaces/`, which reaches into nearly every Toasty
+     feature. The terminal (`Claudia/Terminal/`) is Toasty's, copied with
+     three references changed: cursor setting, page colour, preview links.
+   - **The new tab** (not on the canvas): "Start a conversation" greyed out
+     until milestone 2, "Open a terminal" on ⏎. Closing the last tab
+     leaves a new tab, so a project always shows something.
+   - **Shortcuts:** ⌘T new tab, ⌥⌘T new terminal tab, ⌘W close tab
+     (asks if a program is running), ⌘P the project switcher, ⇧⌘N new
+     project, ⌘N new window, ⇧⌘] / ⇧⌘[ and ⌃Tab to move between tabs.
+   - **Restore on relaunch** works for terminals: each reopens as a fresh
+     shell in the folder it was last in; windows come back with their
+     project and frame. State is one JSON file in Application Support
+     (the Debug build keeps its own).
+   - **Title bar height:** the compact toolbar gives about 40 pt, not the
+     canvas's 44, with the window buttons centred. Close enough for now.
+   - The Git button waits for milestone 3; status dots wait (see above).
 2. **Conversations.** The Swift `claude` client behind `AgentSession`;
    the conversation view ported onto it. Streaming, permission prompts,
    model and mode menus, interrupt, resume, images. Restore open tabs and

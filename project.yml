@@ -1,0 +1,71 @@
+name: Claudia
+
+options:
+  bundleIdPrefix: com.martyvasquez
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: G88C7HMHUJ
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Claudia:
+    type: application
+    platform: macOS
+    sources:
+      - path: Claudia
+        excludes:
+          - "Resources/ShellIntegration/**"
+      # Shell integration scripts (zsh, fish), copied as plain files into
+      # Contents/Resources/ShellIntegration (see ShellIntegration.swift).
+      - path: Claudia/Resources/ShellIntegration
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # Built by scripts/build-ghostty-vt.sh (commit in Vendor/GHOSTTY_VT_VERSION).
+      - framework: Vendor/GhosttyVt.xcframework
+        embed: false
+    info:
+      path: Claudia/Info.plist
+      properties:
+        CFBundleName: $(APP_DISPLAY_NAME)
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSPrincipalClass: NSApplication
+        NSHumanReadableCopyright: "Copyright © 2026 Marty Vasquez. All rights reserved."
+    entitlements:
+      path: Claudia/Claudia.entitlements
+      properties:
+        # Not sandboxed: Claudia runs your login shell and claude.
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_NAME: Claudia
+        PRODUCT_MODULE_NAME: Claudia
+        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia
+        APP_DISPLAY_NAME: Claudia
+        ENABLE_HARDENED_RUNTIME: YES
+        OTHER_LDFLAGS: ["-lc++"]
+      configs:
+        # Debug builds are a separate app, with their own projects and state.
+        Debug:
+          PRODUCT_NAME: Claudia Debug
+          PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.debug
+          APP_DISPLAY_NAME: Claudia Debug
+
+schemes:
+  Claudia:
+    build:
+      targets:
+        Claudia: all
+    run:
+      config: Debug
