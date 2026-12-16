@@ -76,6 +76,9 @@ Rex app: no bundled text fonts, system and system-monospaced font calls).
   traffic lights; the project pill (folder icon, name, chevron; the
   canvas's orange dot waits on the status-dot decision below); the tabs; a +; then, alone on
   the right, the Git button.
+- **Tabs** act like a browser's (MonoGroups, 2026-12-16): each 180 px
+  until the bar runs out of room, then all shrink equally to 96 px, then
+  the strip scrolls; names end in "…"; the + follows the last tab.
 - **Tabs** are plain text, 13 px SF Pro, short names (`heading-rename`). The
   active tab gets a faint fill (white 8%), no border or shadow. A terminal
   tab has a `>_` icon and shows the shell (`zsh`) in SF Mono 12 px, in
@@ -95,11 +98,12 @@ Rex app: no bundled text fonts, system and system-monospaced font calls).
   row (`⏎ send  / commands  @ files`), then the model menu, attach
   (paperclip) and a square-ish send button (26 px, radius 7).
 
-**Project groups** (`MonoGroups.dc.html`). The pill opens a 410 px
-popover: "Filter or create…"; groups as collapsible headers with a coloured
-folder icon (Archive collapsed, with a count); each project row shows its
-branch and ⌘1…⌘9 (status dot: see below); a check and a blue tint on the current
-one. Then New Project… ⇧⌘N and New Group…. A project's context menu:
+**Project groups** (`MonoGroups.dc.html`, reworked 2026-12-16 to be
+minimal). The pill opens a 240 px dropdown in the field colour: "Filter or
+create…"; groups as small grey headers, collapsible (Archive collapsed, with
+a count); each project row is its name and ⌘1…⌘9, a check and a blue tint on
+the current one. No branches and no group colours (the pill's folder is
+grey). Then New Project… ⇧⌘N and New Group…. A project's context menu:
 Open in New Window, Rename…, Move to Group ▸ (groups with colour swatches,
 New Group…, No Group), Remove.
 
@@ -272,8 +276,11 @@ events) so a second agent can be added later without touching the views.
      shell in the folder it was last in; windows come back with their
      project and frame. State is one JSON file in Application Support
      (the Debug build keeps its own).
-   - **Title bar height:** the compact toolbar gives about 40 pt, not the
-     canvas's 44, with the window buttons centred. Close enough for now.
+   - **Title bar height: 44 pt**, as the canvas (and about what Rex has).
+     macOS offers 40 (compact toolbar) or 52: Claudia uses 40, pads its
+     controls down onto the 44 pt bar's middle, starts the content 4 pt
+     lower, and moves the window buttons down 2 pt (again whenever AppKit
+     lays them out; not in full screen). `Theme.titleBarHeight` sets it.
    - The Git button waits for milestone 3; status dots wait (see above).
 2. **Conversations.** The Swift `claude` client behind `AgentSession`;
    the conversation view ported onto it. Streaming, permission prompts,

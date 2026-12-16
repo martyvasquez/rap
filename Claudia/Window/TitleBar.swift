@@ -31,16 +31,21 @@ struct TitleBar: View {
             ProjectPill(state: state, action: actions.toggleSwitcher)
             if let project = state.project {
                 TabStrip(project: project, actions: actions)
+            } else {
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             if let project = state.project {
                 GitBarButton(git: project.git, open: state.gitOpen, action: actions.toggleGit)
             }
         }
         .padding(.leading, state.leadingInset)
         .padding(.trailing, 12)
-        .frame(height: Theme.titleBarHeight)
-        .frame(maxHeight: .infinity, alignment: .center)
+        .frame(height: Theme.controlHeight)
+        // Hosted in macOS's 40 pt title bar, which is shorter than the bar:
+        // the controls are padded down onto the bar's middle (they still end
+        // inside the 40 pt, where clicks land).
+        .padding(.top, (Theme.titleBarHeight - Theme.controlHeight) / 2)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(WindowDragArea())
         .environment(\.colorScheme, .dark)
     }
@@ -56,7 +61,7 @@ private struct ProjectPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                FolderGlyph().stroke(folderColor, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                FolderGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .frame(width: 13, height: 13)
                 Text(state.project?.name ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.secondary)
@@ -71,46 +76,70 @@ private struct ProjectPill: View {
         .help("Switch project (⌘P)")
     }
 
-    private var folderColor: Color {
-        if let g = store.group(id: state.project?.groupID) { return Color(hex: g.color) }
-        return Theme.secondary
-    }
 }
 
 // MARK: - Tabs
 
+/// The tabs, as in a browser (MonoGroups): each 180 pt until the bar runs
+/// out of room, then all shrink equally to 96 pt, then the strip scrolls.
+/// The + follows the last tab. Where there are no tabs, the bar drags the
+/// window.
 private struct TabStrip: View {
     @ObservedObject var project: Project
     let actions: TitleBarActions
 
+    static let widest: CGFloat = 180
+    static let narrowest: CGFloat = 96
+    static let gap: CGFloat = 4
+
     var body: some View {
-        HStack(spacing: 4) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(project.tabs) { tab in
-                        TabButton(tab: tab, selected: tab.id == project.selectedTabID,
-                                  select: { project.select(tab) },
-                                  close: { actions.closeTab(tab) },
-                                  closeOthers: { actions.closeOtherTabs(tab) })
+        GeometryReader { geo in
+            let n = CGFloat(max(project.tabs.count, 1))
+            let plus = Theme.controlHeight + Self.gap
+            let fit = (geo.size.width - plus - Self.gap * (n - 1)) / n
+            let width = min(Self.widest, max(Self.narrowest, fit.rounded(.down)))
+            let content = width * n + Self.gap * (n - 1) + plus
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: Self.gap) {
+                            ForEach(project.tabs) { tab in
+                                TabButton(tab: tab, selected: tab.id == project.selectedTabID, width: width,
+                                          select: { project.select(tab) },
+                                          close: { actions.closeTab(tab) },
+                                          closeOthers: { actions.closeOtherTabs(tab) })
+                                    .id(tab.id)
+                            }
+                            Button(action: actions.newTab) {
+                                Image(systemName: "plus").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                                    .frame(width: Theme.controlHeight, height: Theme.controlHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(HoverFill())
+                            .help("New Tab (⌘T)")
+                        }
+                        .frame(height: geo.size.height)
+                    }
+                    .scrollIndicators(.never)
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .frame(width: min(content, geo.size.width))
+                    // The selected tab comes into view when it's off the edge.
+                    .onChange(of: project.selectedTabID) { _, id in
+                        guard let id, content > geo.size.width else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) }
                     }
                 }
+                Spacer(minLength: 0)
             }
-            .scrollIndicators(.never)
-            .fixedSize(horizontal: true, vertical: false)
-            Button(action: actions.newTab) {
-                Image(systemName: "plus").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                    .frame(width: Theme.controlHeight, height: Theme.controlHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HoverFill())
-            .help("New Tab (⌘T)")
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
 private struct TabButton: View {
     @ObservedObject var tab: Tab
     let selected: Bool
+    let width: CGFloat
     let select: () -> Void
     let close: () -> Void
     let closeOthers: () -> Void
@@ -135,9 +164,11 @@ private struct TabButton: View {
             }
         }
         .lineLimit(1)
-        .padding(.horizontal, 10)
-        .frame(height: Theme.controlHeight)
-        .frame(maxWidth: 200)
+        .truncationMode(.tail)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Room for the × while it shows.
+        .padding(.leading, 10).padding(.trailing, hovering ? 24 : 10)
+        .frame(width: width, height: Theme.controlHeight)
         .background(selected ? Theme.activeTab : hovering ? Theme.hover : .clear,
                     in: RoundedRectangle(cornerRadius: Theme.controlRadius))
         .overlay(alignment: .trailing) {

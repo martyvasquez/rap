@@ -83,7 +83,7 @@ struct ProjectSwitcher: View {
                 .onSubmit(choose)
         }
         .padding(.horizontal, 10)
-        .frame(height: 34)
+        .frame(height: 30)
         .background(Theme.filterField, in: RoundedRectangle(cornerRadius: 8))
     }
 
@@ -111,31 +111,20 @@ struct ProjectSwitcher: View {
             store.update(changed)
         } label: {
             HStack(spacing: 8) {
-                FolderGlyph().stroke(Color(hex: g.color), style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    .frame(width: 14, height: 14).frame(width: 16)
-                Text(g.name).font(Theme.groupHeader).foregroundStyle(Theme.text)
+                Text(g.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
                 Spacer(minLength: 8)
                 if g.collapsed { Text("\(count)").font(Theme.shortcut).foregroundStyle(Theme.secondary) }
                 Image(systemName: g.collapsed ? "chevron.right" : "chevron.down")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.secondary)
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(height: 24)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-        .padding(.top, 6)
+        .padding(.top, 4)
         .contextMenu {
             Button("Rename…") { actions.renameGroup(g) }
-            Menu("Colour") {
-                ForEach(Theme.groupColors, id: \.self) { c in
-                    Button {
-                        var changed = g; changed.color = c; store.update(changed)
-                    } label: {
-                        Label { Text(colorName(c)) } icon: { Image(nsImage: swatch(c)) }
-                    }
-                }
-            }
             Divider()
             Button("Delete Group") { store.delete(g) }
         }
@@ -155,15 +144,13 @@ struct ProjectSwitcher: View {
                 }
                 .frame(width: 16)
                 Text(p.name).font(current ? Theme.controlMedium : Theme.control).foregroundStyle(Theme.text).lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer(minLength: 8)
-                if let branch = p.branch {
-                    Text(branch).font(Theme.codeSmall).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
-                }
                 Text(number.map { "⌘\($0)" } ?? "").font(Theme.shortcut).foregroundStyle(Theme.secondary)
                     .frame(width: 26, alignment: .trailing)
             }
             .padding(.horizontal, 10)
-            .frame(height: 32)
+            .frame(height: 28)
             .background(current ? Theme.selection : lit ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
@@ -180,7 +167,7 @@ struct ProjectSwitcher: View {
                     Button {
                         store.move(p, to: g)
                     } label: {
-                        Label { Text(g.name) } icon: { Image(nsImage: swatch(g.color, checked: p.groupID == g.id)) }
+                        if p.groupID == g.id { Label(g.name, systemImage: "checkmark") } else { Text(g.name) }
                     }
                 }
                 if !store.groups.isEmpty { Divider() }
@@ -210,34 +197,10 @@ struct ProjectSwitcher: View {
                 if let shortcut { Text(shortcut).font(Theme.shortcut).foregroundStyle(Theme.secondary) }
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(height: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
-    }
-
-    // MARK: Swatches for menus (menus draw images, not SwiftUI colours)
-
-    private func swatch(_ color: UInt32, checked: Bool = false) -> NSImage {
-        let image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in
-            NSColor(hex: color).setFill()
-            NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 2, yRadius: 2).fill()
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
-
-    private func colorName(_ c: UInt32) -> String {
-        switch c {
-        case 0xA596F2: "Violet"
-        case 0x78B8B4: "Teal"
-        case 0xE8A86B: "Orange"
-        case 0x7FB0F0: "Blue"
-        case 0xE88AA8: "Pink"
-        case 0xA8C97F: "Green"
-        default: "Grey"
-        }
     }
 }
 

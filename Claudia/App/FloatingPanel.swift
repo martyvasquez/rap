@@ -18,11 +18,11 @@ final class FloatingPanel {
 
     /// Shows `content` with its top-left corner at `topLeft`, in the
     /// window's coordinates measured from its top-left corner.
-    func show<V: View>(_ content: V, in window: NSWindow, topLeft: CGPoint, width: CGFloat,
+    func show<V: View>(_ content: V, in window: NSWindow, topLeft: CGPoint, width: CGFloat, style: PanelStyle = .floating,
                        onClose: @escaping () -> Void = {}) {
         close()
         self.onClose = onClose
-        let host = NSHostingView(rootView: PanelChrome(content: content).frame(width: width))
+        let host = NSHostingView(rootView: PanelChrome(content: content, style: style).frame(width: width))
         let size = host.fittingSize
         let panel = KeyPanel(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -94,18 +94,29 @@ final class FloatingPanel {
     }
 }
 
-/// The panel's look: floating colour, radius 12, a dark outer edge and a
-/// faint inner one.
+/// The panel's look. `.floating` (the Git popover, MonoGit): the floating
+/// colour, a dark outer edge and a faint inner one. `.field` (the project
+/// dropdown, MonoGroups): the composer's colour, a faint edge, a deeper shadow.
+enum PanelStyle { case floating, field }
+
 private struct PanelChrome<Content: View>: View {
     let content: Content
+    let style: PanelStyle
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
         content
             .padding(6)
-            .background(Theme.floating, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.black.opacity(0.6), lineWidth: 0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(style == .floating ? Theme.floating : Theme.field, in: shape)
+            .overlay {
+                if style == .floating {
+                    shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+                    shape.stroke(Color.black.opacity(0.6), lineWidth: 0.5)
+                } else {
+                    shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                }
+            }
+            .clipShape(shape)
             .environment(\.colorScheme, .dark)
     }
 }

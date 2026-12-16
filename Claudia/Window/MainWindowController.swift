@@ -44,7 +44,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             panel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Theme.panelInset),
             panel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -Theme.panelInset),
             panel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -Theme.panelInset),
-            panel.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
+            panel.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor,
+                                       constant: Theme.titleBarHeight - Self.systemBarHeight),
         ])
 
         if let frame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
@@ -85,9 +86,36 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         ])
         // The window buttons stay above the bar.
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            if let b = window.standardWindowButton(kind) { b.superview?.addSubview(b, positioned: .above, relativeTo: host) }
+            guard let b = window.standardWindowButton(kind) else { continue }
+            b.superview?.addSubview(b, positioned: .above, relativeTo: host)
+            // AppKit puts them back on its own line when it lays out the
+            // title bar: each time, onto the bar's middle again.
+            b.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: b, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.centreWindowButtons() }
+            }
         }
         updateLeadingInset()
+        centreWindowButtons()
+    }
+
+    /// macOS's compact title bar (the empty `.unifiedCompact` toolbar).
+    static let systemBarHeight: CGFloat = 40
+
+    /// Moves the window buttons down onto the taller bar's middle. Not in
+    /// full screen, where macOS shows them in a bar of its own.
+    private func centreWindowButtons() {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let target = window.frame.height - Theme.titleBarHeight / 2   // the bar's middle, from the window's bottom
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let b = window.standardWindowButton(kind), let bar = b.superview else { continue }
+            let mid = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil).y
+            let shift = target - mid
+            guard abs(shift) > 0.25 else { continue }
+            var origin = b.frame.origin
+            origin.y += bar.isFlipped ? -shift : shift
+            b.setFrameOrigin(origin)
+        }
     }
 
     /// The pill starts 18 pt after the zoom button (the canvas: 8 + 10).
@@ -291,7 +319,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         state.switcherOpen = true
         let view = ProjectSwitcher(store: store, state: state, actions: switcherActions)
         FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: state.leadingInset - 4, y: Theme.titleBarHeight - 2),
-                                  width: 410) { [weak self] in
+                                  width: 240, style: .field) { [weak self] in
             self?.state.switcherOpen = false
             self?.refresh()
         }
@@ -384,10 +412,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Window delegate
 
-    func windowDidResize(_ notification: Notification) { updateLeadingInset() }
+    func windowDidResize(_ notification: Notification) {
+        updateLeadingInset()
+        centreWindowButtons()
+    }
 
     func windowDidEnterFullScreen(_ notification: Notification) { updateLeadingInset() }
-    func windowDidExitFullScreen(_ notification: Notification) { updateLeadingInset() }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        updateLeadingInset()
+        centreWindowButtons()
+    }
 
     func windowWillClose(_ notification: Notification) {
         gitTimer?.invalidate()
