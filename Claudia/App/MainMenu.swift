@@ -37,6 +37,7 @@ enum MainMenu {
 
         main.addItem(submenu: NSMenu(title: "View", items: [
             item("Switch Project…", #selector(AppDelegate.showSwitcher(_:)), "p"),
+            item("Git…", #selector(AppDelegate.showGit(_:)), "G"),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))

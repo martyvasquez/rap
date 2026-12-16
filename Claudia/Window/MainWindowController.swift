@@ -58,6 +58,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             .sink { [weak self] p in self?.watch(p) }
             .store(in: &cancellables)
         state.project = project
+        startGitPolling()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -70,7 +71,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             toggleSwitcher: { [weak self] in self?.toggleSwitcher() },
             newTab: { [weak self] in self?.newTab() },
             closeTab: { [weak self] tab in self?.close(tab) },
-            closeOtherTabs: { [weak self] tab in self?.state.project?.closeOthers(than: tab) })
+            closeOtherTabs: { [weak self] tab in self?.state.project?.closeOthers(than: tab) },
+            toggleGit: { [weak self] in self?.toggleGit() })
         let host = NSHostingView(rootView: TitleBar(state: state, actions: actions))
         host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
@@ -137,6 +139,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                     hosted[tab.id] = view
                 }
                 focus = view
+            case .diff(let path):
+                if let existing = hosted[tab.id] as? NSHostingView<DiffTabView>, existing.rootView.path == path {
+                    view = existing
+                } else {
+                    view = NSHostingView(rootView: DiffTabView(git: project.git, path: path) { [weak project, weak tab] other in
+                        guard let project, let tab else { return }
+                        project.showDiff(other, in: tab)
+                    })
+                    hosted[tab.id] = view
+                }
             case .terminal(let session):
                 hosted[tab.id] = nil
                 view = session.view
@@ -166,6 +178,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .new: "New Tab"
         case .terminal(let s): s.program ?? s.displayTitle
         case .conversation(let c): c.displayTitle
+        case .diff(let path): path
         }
     }
 
@@ -223,6 +236,44 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func selectTab(number n: Int) { state.project?.selectTab(number: n) }
     func selectNeighbourTab(_ step: Int) { state.project?.selectNeighbour(step) }
+
+    // MARK: Git
+
+    func toggleGit() {
+        if state.gitOpen { FloatingPanel.shared.close() } else { openGit() }
+    }
+
+    func openGit() {
+        guard let window, let project = state.project, project.git.state == .loaded else { NSSound.beep(); return }
+        FloatingPanel.shared.close()
+        state.gitOpen = true
+        let view = GitPopover(git: project.git, openDiff: { [weak project] file in
+            FloatingPanel.shared.close()
+            project?.openDiff(file.path)
+        }, close: { FloatingPanel.shared.close() })
+        let width: CGFloat = 420
+        FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: window.frame.width - width - 12, y: Theme.titleBarHeight - 2),
+                                  width: width) { [weak self] in
+            self?.state.gitOpen = false
+            self?.refresh()
+        }
+    }
+
+    /// Git status while the window is in front: on a timer (cheap: the
+    /// reads take no locks), and whenever the window comes forward.
+    private var gitTimer: Timer?
+
+    private func startGitPolling() {
+        gitTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, NSApp.isActive, self.window?.isVisible == true,
+                      self.window?.occlusionState.contains(.visible) == true else { return }
+                self.state.project?.git.refresh()
+            }
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { state.project?.git.checkRemote() }
 
     // MARK: Switcher
 
@@ -335,6 +386,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { updateLeadingInset() }
 
     func windowWillClose(_ notification: Notification) {
+        gitTimer?.invalidate()
         if FloatingPanel.shared.parentWindow === window { FloatingPanel.shared.close() }
         onClose?(self)
     }

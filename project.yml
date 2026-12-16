@@ -72,6 +72,7 @@ targets:
       - path: Tests/AgentTests
       - path: Claudia/Agent
       - path: Claudia/Conversation
+      - path: Claudia/Git
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.tests

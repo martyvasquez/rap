@@ -6,6 +6,7 @@ final class WindowState: ObservableObject {
     @Published var project: Project?
     @Published var switcherOpen = false
     @Published var switcherFilter = ""
+    @Published var gitOpen = false
     /// Room for the window buttons, from the bar's leading edge.
     @Published var leadingInset: CGFloat = 88
 }
@@ -15,6 +16,7 @@ struct TitleBarActions {
     var newTab: () -> Void
     var closeTab: (Tab) -> Void
     var closeOtherTabs: (Tab) -> Void
+    var toggleGit: () -> Void
 }
 
 /// The 44 px title bar (Mono.dc.html): the project pill, the tabs, a +.
@@ -31,6 +33,9 @@ struct TitleBar: View {
                 TabStrip(project: project, actions: actions)
             }
             Spacer(minLength: 0)
+            if let project = state.project {
+                GitBarButton(git: project.git, open: state.gitOpen, action: actions.toggleGit)
+            }
         }
         .padding(.leading, state.leadingInset)
         .padding(.trailing, 12)
@@ -120,6 +125,13 @@ private struct TabButton: View {
                 TerminalTabLabel(session: session, selected: selected)
             case .conversation(let conversation):
                 ConversationTabLabel(conversation: conversation, selected: selected)
+            case .diff(let path):
+                HStack(spacing: 6) {
+                    Text("±").font(Theme.codeControl)
+                    Text((path as NSString).lastPathComponent).font(Theme.codeControl)
+                }
+                .foregroundStyle(selected ? Theme.text : Theme.secondary)
+                .help(path)
             }
         }
         .lineLimit(1)
@@ -148,6 +160,45 @@ private struct TabButton: View {
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers)
         }
+    }
+}
+
+/// The Git button (Mono.dc.html): branch in SF Mono, then changed files and
+/// commits to push (`+3 ↑1`). Filled while its popover is open. Hidden
+/// outside a git repository.
+private struct GitBarButton: View {
+    @ObservedObject var git: GitChanges
+    let open: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if git.state == .loaded {
+            Button(action: action) {
+                HStack(spacing: 7) {
+                    BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .frame(width: 13, height: 13)
+                    Text(git.branch ?? "detached").font(Theme.codeControl).foregroundStyle(Theme.text).lineLimit(1)
+                    if !counts.isEmpty {
+                        Text(counts).font(Theme.control.monospacedDigit()).foregroundStyle(Theme.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: Theme.controlHeight)
+                .background(open ? Theme.pillOpen : .clear, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Git (⇧⌘G)")
+        }
+    }
+
+    private var counts: String {
+        var parts: [String] = []
+        if !git.files.isEmpty { parts.append("+\(git.files.count)") }
+        if git.unpushedCount > 0 { parts.append("↑\(git.unpushedCount)") }
+        if git.behind > 0 { parts.append("↓\(git.behind)") }
+        return parts.joined(separator: " ")
     }
 }
 

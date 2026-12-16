@@ -327,6 +327,23 @@ events) so a second agent can be added later without touching the views.
    room for it: keep each transcript entry's uuid on its item, and leave a
    place in the item menu where "Fork from here" will go.
 3. **Git.** Changes, diffs, git actions. Nothing else for now.
+
+   **Built** (2026-12-16). `Claudia/Git/` is Toasty's `GitChanges` (status
+   reads take no index lock and never prompt), its diff parser, and
+   actions: commit (everything listed: staged, unstaged, new), commit and
+   push, push, pull, check remote. Nothing discards. `Claudia/GitView/` is
+   the title-bar button (`main +3 ↑1`, hidden outside a repository), the
+   popover per MonoGit, and **diffs as tabs**: a file in the popover opens
+   its diff in a tab (`± name`), with ↑↓ to step through the changed files;
+   diff tabs aren't saved. Toasty's diff view kept its gutter, full-width
+   tints and changed-word marks, without syntax colours (colour means
+   added or removed here). Status refreshes every 4 s while the window is
+   in front, and checks the remote when it comes forward. Git runs with
+   the login shell's environment, so commit hooks find their tools. ⇧⌘G
+   opens the popover. 6 tests against throwaway repositories, including a
+   pre-commit hook that refuses (its message shows, nothing is committed
+   or pushed). Seen in the app on this repo; committing from the app not
+   yet tried by hand.
 4. **Fork, later.** Wanted eventually, not scheduled. Decide the approach
    when it comes up (see Open questions).
 

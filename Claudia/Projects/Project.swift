@@ -8,6 +8,8 @@ final class Tab: ObservableObject, Identifiable {
         case new
         case terminal(TerminalSession)
         case conversation(Conversation)
+        /// A changed file's diff (its path relative to the repository root).
+        case diff(String)
     }
 
     let id: UUID
@@ -57,6 +59,27 @@ final class Project: ObservableObject, Identifiable {
 
     /// The branch checked out in the project's folder, if it's a git repo.
     var branch: String? { Git.branch(at: path) }
+
+    /// Its git status for the Git button and popover, read when first asked for.
+    private(set) lazy var git = GitChanges(folder: path)
+
+    /// Shows another file's diff in a diff tab (its ↑↓ buttons).
+    func showDiff(_ file: String, in tab: Tab) {
+        if let other = tabs.first(where: { $0.id != tab.id && { if case .diff(let p) = $0.content { p == file } else { false } }($0) }) {
+            selectedTabID = other.id
+        } else {
+            setContent(.diff(file), of: tab)
+        }
+    }
+
+    /// Shows `file`'s diff: its tab if open, else a new one.
+    func openDiff(_ file: String) {
+        if let tab = tabs.first(where: { if case .diff(let p) = $0.content { p == file } else { false } }) {
+            selectedTabID = tab.id
+        } else {
+            addTab(.diff(file))
+        }
+    }
 
     var hasRunningProcess: Bool { tabs.contains { $0.terminal?.hasRunningProcess == true } }
     var hasWorkingConversation: Bool { tabs.contains { $0.conversation?.phase == .working } }
@@ -162,15 +185,17 @@ final class Project: ObservableObject, Identifiable {
 
     var saved: Saved {
         Saved(id: id, name: name, path: path, groupID: groupID,
-              tabs: tabs.map { tab in
+              // Diff tabs are views of the moment: not kept.
+              tabs: tabs.compactMap { tab in
                   switch tab.content {
+                  case .diff: nil
                   case .new: SavedTab(kind: "new")
                   case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
                   case .conversation(let c):
                       SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title)
                   }
               },
-              selectedTab: selectedIndex)
+              selectedTab: selectedIndex.map { i in tabs[..<i].filter { if case .diff = $0.content { false } else { true } }.count })
     }
 
     convenience init(saved: Saved) {

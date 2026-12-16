@@ -16,12 +16,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.mainMenu = MainMenu.make()
         store.load()
+        // Git commands (a commit's hooks) get the user's shell environment.
+        ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
         installKeyMonitor()
         #if DEBUG
-        // For screenshots without driving the UI: -ClaudiaDebugOpen switcher
-        if UserDefaults.standard.string(forKey: "ClaudiaDebugOpen") == "switcher" {
+        // For screenshots without driving the UI: -ClaudiaDebugOpen switcher|git|diff
+        switch UserDefaults.standard.string(forKey: "ClaudiaDebugOpen") {
+        case "switcher":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
+        case "git":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.current?.openGit() }
+        case "diff":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let p = self.current?.state.project, let f = p.git.files.first else { return }
+                p.openDiff(f.path)
+            }
+        default: break
         }
         // -ClaudiaDebugPrompt "…" [-ClaudiaDebugMode default]: a new conversation
         // in the front window's project, sent that prompt.
@@ -182,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSwitcher(_ sender: Any?) { current?.toggleSwitcher() }
+    @objc func showGit(_ sender: Any?) { current?.toggleGit() }
     @objc func nextTab(_ sender: Any?) { current?.selectNeighbourTab(1) }
     @objc func previousTab(_ sender: Any?) { current?.selectNeighbourTab(-1) }
 }
