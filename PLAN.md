@@ -400,7 +400,7 @@ events) so a second agent can be added later without touching the views.
    - **Open in the default app and Show in Finder** on a diff tab's bar and
      a changed file's right-click menu in the Git popover.
 
-## Panes (experiment, `panes` branch)
+## Panes (merged 2026-12-16)
 
 Each tab holds panes, as in Rex. Built so far (step 1):
 - **Split right ⌘D, split down ⇧⌘D**: the new pane opens the chooser
@@ -416,8 +416,6 @@ Each tab holds panes, as in Rex. Built so far (step 1):
 - A conversation in a narrow pane takes the full-width layout.
 - Split tabs are saved and come back on relaunch; old saved tabs load as
   one pane.
-- The branch builds as "Claudia Panes" (own bundle ID and state) into
-  `build/DerivedData-panes`; put the name back before merging.
 
 Step 2, float (built): ⌥⌘F or the header's float button turns a pane into
 a card over the split (shadowed), moved by its header, resized by its
