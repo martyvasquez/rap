@@ -276,11 +276,12 @@ events) so a second agent can be added later without touching the views.
      shell in the folder it was last in; windows come back with their
      project and frame. State is one JSON file in Application Support
      (the Debug build keeps its own).
-   - **Title bar height: 44 pt**, as the canvas (and about what Rex has).
-     macOS offers 40 (compact toolbar) or 52: Claudia uses 40, pads its
-     controls down onto the 44 pt bar's middle, starts the content 4 pt
-     lower, and moves the window buttons down 2 pt (again whenever AppKit
-     lays them out; not in full screen). `Theme.titleBarHeight` sets it.
+   - **Title bar: content from 44 pt.** macOS offers a 40 pt (compact) or
+     52 pt bar, and keeps the window buttons on its middle. The controls
+     share the buttons' line (20 pt down); the content starts at 44, for room
+     under the bar. Moving the buttons down to a 44 pt middle was tried and
+     dropped: AppKit lays each out again on its own, and they ended up at
+     different heights. `Theme.titleBarHeight` sets where content starts.
    - The Git button waits for milestone 3; status dots wait (see above).
 2. **Conversations.** The Swift `claude` client behind `AgentSession`;
    the conversation view ported onto it. Streaming, permission prompts,
@@ -358,8 +359,12 @@ events) so a second agent can be added later without touching the views.
    tints and changed-word marks, without syntax colours (colour means
    added or removed here). Status refreshes every 4 s while the window is
    in front, and checks the remote when it comes forward. Git runs with
-   the login shell's environment, so commit hooks find their tools. ⇧⌘G
-   opens the popover. 6 tests against throwaway repositories, including a
+   the login shell's environment, so commit hooks find their tools. ⌘G
+   opens the popover. Restyled (2026-12-16) to the project dropdown's look:
+   field-coloured panel, small grey labels (branch and remote state; Changes
+   and a count), 28 pt rows, a filter-like message box, and the actions as
+   rows with their keys (⏎ on the default); Check Remote and Copy Branch
+   Name on the branch label's right-click. 6 tests against throwaway repositories, including a
    pre-commit hook that refuses (its message shows, nothing is committed
    or pushed). Seen in the app on this repo; committing from the app not
    yet tried by hand.
@@ -383,8 +388,9 @@ events) so a second agent can be added later without touching the views.
      prompt (resumed sessions too); clicking one scrolls to its source.
      Reply text is drawn by text views (SwiftUI's selectable text can't
      report its selection); one selection at a time across replies.
-   - **Shortcuts**: ⌘P the project dropdown, ⇧⌘G Git (Toasty had a sidebar,
-     ⇧⌘S, not a dropdown).
+   - **Shortcuts**: ⌘P the project dropdown, ⌘G Git (Toasty had a sidebar,
+     ⇧⌘S, not a dropdown). Tooltips name each control's key: the pill, Git,
+     every tab (⌘1…⌘8, ⌘9 the last), new and close tab, send, stop, mode.
    - **Show in Finder** in the project dropdown's right-click menu.
    - **Open in the default app and Show in Finder** on a diff tab's bar and
      a changed file's right-click menu in the Git popover.

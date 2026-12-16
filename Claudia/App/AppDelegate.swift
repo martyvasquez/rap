@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static private(set) var shared: AppDelegate!
@@ -56,6 +57,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         NSLog("ClaudiaDebugNewTabKey %@: first responder was %@, tab is now %@", key,
                               String(describing: type(of: window.firstResponder as Any)), kind)
                     }
+                }
+            }
+        }
+        // -ClaudiaDebugRenderGit /path.png: the front project's Git panel drawn
+        // to an image (no need for the app to be in front).
+        if let path = UserDefaults.standard.string(forKey: "ClaudiaDebugRenderGit") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.current?.state.project?.git.refresh() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                guard let git = self.current?.state.project?.git else { return }
+                let view = GitPopover(git: git, openDiff: { _ in }, close: {})
+                    .padding(6).frame(width: 360)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                    .environment(\.colorScheme, .dark)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: path))
                 }
             }
         }

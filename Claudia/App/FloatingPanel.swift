@@ -37,15 +37,17 @@ final class FloatingPanel {
             // Grow and shrink with the content, keeping the top edge put.
             guard let panel else { return }
             let s = host.fittingSize
-            var f = panel.frame
-            f.origin.y += f.height - s.height
-            f.size = s
-            panel.setFrame(f, display: true)
+            guard s != panel.frame.size else { return }
+            panel.setFrame(NSRect(x: panel.frame.minX, y: panel.anchorTop - s.height, width: s.width, height: s.height), display: true)
         }
         host.postsFrameChangedNotifications = true
 
         let frame = window.frame
         panel.setFrameOrigin(NSPoint(x: frame.minX + topLeft.x, y: frame.maxY - topLeft.y - size.height))
+        // Where its top stays, under the button that opened it: a window
+        // grows from its bottom-left corner, so without this, content that
+        // arrives later (files, a drafted message) pushes it up over the button.
+        panel.anchorTop = frame.maxY - topLeft.y
         window.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
         self.panel = panel
@@ -66,6 +68,15 @@ final class FloatingPanel {
         observers.append(NotificationCenter.default.addObserver(
             forName: NSView.frameDidChangeNotification, object: host, queue: .main) { [weak panel] _ in
                 MainActor.assumeIsolated { panel?.onResize?() }
+            })
+        // AppKit resizing the panel itself (its hosting view's size changed):
+        // back under the button.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak panel] _ in
+                MainActor.assumeIsolated {
+                    guard let panel, abs(panel.frame.maxY - panel.anchorTop) > 0.5 else { return }
+                    panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: panel.anchorTop - panel.frame.height))
+                }
             })
     }
 
@@ -90,6 +101,8 @@ final class FloatingPanel {
 
     final class KeyPanel: NSPanel {
         var onResize: (() -> Void)?
+        /// The screen y its top edge stays at.
+        var anchorTop: CGFloat = 0
         override var canBecomeKey: Bool { true }
     }
 }

@@ -41,11 +41,8 @@ struct TitleBar: View {
         .padding(.leading, state.leadingInset)
         .padding(.trailing, 12)
         .frame(height: Theme.controlHeight)
-        // Hosted in macOS's 40 pt title bar, which is shorter than the bar:
-        // the controls are padded down onto the bar's middle (they still end
-        // inside the 40 pt, where clicks land).
-        .padding(.top, (Theme.titleBarHeight - Theme.controlHeight) / 2)
-        .frame(maxHeight: .infinity, alignment: .top)
+        // On the window buttons' line: the middle of macOS's 40 pt title bar.
+        .frame(maxHeight: .infinity, alignment: .center)
         .background(WindowDragArea())
         .environment(\.colorScheme, .dark)
     }
@@ -73,7 +70,7 @@ private struct ProjectPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Switch project (⌘P)")
+        .help("Projects (⌘P)")
     }
 
 }
@@ -103,8 +100,9 @@ private struct TabStrip: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
                         HStack(spacing: Self.gap) {
-                            ForEach(project.tabs) { tab in
+                            ForEach(Array(project.tabs.enumerated()), id: \.element.id) { i, tab in
                                 TabButton(tab: tab, selected: tab.id == project.selectedTabID, width: width,
+                                          shortcut: i == project.tabs.count - 1 ? "⌘9" : i < 8 ? "⌘\(i + 1)" : nil,
                                           select: { project.select(tab) },
                                           close: { actions.closeTab(tab) },
                                           closeOthers: { actions.closeOtherTabs(tab) })
@@ -136,10 +134,12 @@ private struct TabStrip: View {
     }
 }
 
-private struct TabButton: View {
+struct TabButton: View {
     @ObservedObject var tab: Tab
     let selected: Bool
     let width: CGFloat
+    /// ⌘1…⌘8, ⌘9 for the last tab (as the shortcut works).
+    let shortcut: String?
     let select: () -> Void
     let close: () -> Void
     let closeOthers: () -> Void
@@ -160,7 +160,6 @@ private struct TabButton: View {
                     Text((path as NSString).lastPathComponent).font(Theme.codeControl)
                 }
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                .help(path)
             }
         }
         .lineLimit(1)
@@ -185,6 +184,7 @@ private struct TabButton: View {
             }
         }
         .contentShape(Rectangle())
+        .help(tooltip)
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }
         .contextMenu {
@@ -201,6 +201,7 @@ private struct GitBarButton: View {
     @ObservedObject var git: GitChanges
     let open: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         if git.state == .loaded {
@@ -215,12 +216,15 @@ private struct GitBarButton: View {
                 }
                 .padding(.horizontal, 10)
                 .frame(height: Theme.controlHeight)
-                .background(open ? Theme.pillOpen : .clear, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+                // Hover fills it as it does a tab; open, a little more.
+                .background(open ? Theme.pillOpen : hovering ? Theme.hover : .clear,
+                            in: RoundedRectangle(cornerRadius: Theme.controlRadius))
                 .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Git (⇧⌘G)")
+            .onHover { hovering = $0 }
+            .help("Git (⌘G)")
         }
     }
 
@@ -244,12 +248,12 @@ private struct ConversationTabLabel: View {
             .font(Theme.control)
             .foregroundStyle(conversation.needsInput ? Theme.attention
                              : selected || conversation.phase == .working ? Theme.text : Theme.secondary)
-            .help(conversation.needsInput ? "Waiting for you" : conversation.phase == .working ? "Working" : conversation.displayTitle)
+
     }
 }
 
 /// A terminal tab: `>_` and what's running (the shell at its prompt), in SF Mono 12.
-private struct TerminalTabLabel: View {
+struct TerminalTabLabel: View {
     @ObservedObject var session: TerminalSession
     let selected: Bool
 
@@ -260,7 +264,7 @@ private struct TerminalTabLabel: View {
             Text(session.program ?? Self.shell).font(Theme.codeControl)
         }
         .foregroundStyle(selected ? Theme.text : Theme.secondary)
-        .help(session.directory)
+
     }
 
     static let shell = (PTYProcess.loginShell as NSString).lastPathComponent
@@ -313,5 +317,20 @@ struct WindowDragArea: NSViewRepresentable {
                 window.performDrag(with: event)
             }
         }
+    }
+}
+
+extension TabButton {
+    /// What the tab is, then its key: "zsh · ~/Development/claudia (⌘2)".
+    var tooltip: String {
+        let what: String
+        switch tab.content {
+        case .new: what = "New Tab"
+        case .terminal(let s): what = "\(s.program ?? TerminalTabLabel.shell) · \((s.directory as NSString).abbreviatingWithTildeInPath)"
+        case .conversation(let c):
+            what = c.displayTitle + (c.needsInput ? " · waiting for you" : c.phase == .working ? " · working" : "")
+        case .diff(let path): what = path
+        }
+        return shortcut.map { "\(what) (\($0))" } ?? what
     }
 }

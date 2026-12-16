@@ -182,7 +182,7 @@ struct Composer: View {
                         .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(HoverFill())
-                .help("Attach images")
+                .help("Attach Images (or paste one with ⌘V)")
                 sendButton
             }
             .font(.system(size: 11, design: .monospaced))

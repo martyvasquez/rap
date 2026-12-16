@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The Git button's popover (MonoGit.dc.html), pinned to the window's right
-/// edge: the branch and what's to push, the changed files (a click opens
-/// the diff), a commit message, Commit & Push, Commit, and a ⋯ menu.
+/// The Git button's popover, in the project dropdown's look (MonoGroups):
+/// the field-coloured panel, small grey section labels, 28 pt rows with a
+/// hover fill, a message field like the dropdown's filter, and the actions
+/// as rows with their keys. A changed file opens its diff; right-click the
+/// branch for Check Remote and Copy Branch Name.
 struct GitPopover: View {
     @ObservedObject var git: GitChanges
     let openDiff: (GitChanges.File) -> Void
@@ -10,29 +12,37 @@ struct GitPopover: View {
     @FocusState private var messageFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
+        VStack(alignment: .leading, spacing: 1) {
             switch git.state {
             case .loading:
-                Text("Reading…").font(Theme.small).foregroundStyle(Theme.secondary)
+                note("Reading…")
             case .notRepository:
-                Text("This project isn’t a git repository.").font(Theme.small).foregroundStyle(Theme.secondary)
+                note("This project isn’t a git repository.")
             case .failed(let error):
-                Text(error).font(Theme.codeSmall).foregroundStyle(Theme.error)
+                Text(error).font(Theme.codeSmall).foregroundStyle(Theme.error).padding(10)
             case .loaded:
-                files
-                if !git.files.isEmpty { messageField }
+                branchLabel
+                if !git.files.isEmpty {
+                    messageField.padding(.top, 4)
+                    sectionLabel("Changes", count: git.files.count).padding(.top, 4)
+                    files
+                } else {
+                    note(git.unpushedCount > 0 || git.behind > 0 ? "No changes to commit" : "No changes")
+                }
                 if let error = git.actionError {
                     ScrollView {
                         Text(error).font(Theme.codeSmall).foregroundStyle(Theme.error).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 120).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
                 }
-                buttons
+                if !actions.isEmpty {
+                    Rectangle().fill(Theme.separator).frame(height: 0.5).padding(.horizontal, 8).padding(.vertical, 4)
+                    ForEach(actions) { a in actionRow(a) }
+                }
             }
         }
-        .padding(8)
         .onAppear {
             git.refresh()
             git.draftMessage()
@@ -44,20 +54,36 @@ struct GitPopover: View {
         }
         .onChange(of: git.drafting) { FloatingPanel.shared.fitToContent() }
         .onChange(of: git.actionError) { FloatingPanel.shared.fitToContent() }
+        .onChange(of: git.busy) { FloatingPanel.shared.fitToContent() }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
+    // MARK: Labels
+
+    /// The branch, and how it stands against its remote (a group header's look).
+    private var branchLabel: some View {
+        HStack(spacing: 6) {
             BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                .frame(width: 14, height: 14)
-            Text("Git").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-            if let branch = git.branch { Text(branch).font(Theme.codeControl).foregroundStyle(Theme.secondary).lineLimit(1) }
-            Spacer()
-            Text(remoteLine).font(Theme.small.monospacedDigit()).foregroundStyle(Theme.secondary)
+                .frame(width: 11, height: 11)
+            Text(git.branch ?? "detached").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.secondary).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(remoteLine).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.secondary)
         }
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Check Remote") { git.checkRemote() }.disabled(git.upstream == nil)
+            Button("Copy Branch Name") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(git.branch ?? "", forType: .string)
+            }
+            .disabled(git.branch == nil)
+        }
+        .help("Right-click to check the remote or copy the branch name")
     }
 
-    /// "1 commit to push", "3 to pull", "up to date", "not on a remote".
+    /// "1 commit to push", "3 to pull", "up to date", "no remote".
     private var remoteLine: String {
         if let busy = git.busy { return busy }
         var parts: [String] = []
@@ -70,59 +96,73 @@ struct GitPopover: View {
         return parts.joined(separator: " · ")
     }
 
-    @ViewBuilder private var files: some View {
-        if git.files.isEmpty {
-            Text("No changes").font(Theme.small).foregroundStyle(Theme.secondary)
-        } else {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(git.files) { file in
-                        Button { openDiff(file) } label: {
-                            HStack(spacing: 10) {
-                                Text(file.status == .untracked || file.status == .added ? "A" : file.status.rawValue)
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(file.status == .conflicted ? Theme.attention : Theme.secondary)
-                                    .frame(width: 12)
-                                Text(file.path).font(Theme.codeControl).foregroundStyle(Theme.text)
-                                    .lineLimit(1).truncationMode(.head)
-                                Spacer(minLength: 8)
-                                HStack(spacing: 6) {
-                                    if let a = file.added, a > 0 { Text("+\(a)") }
-                                    if let r = file.removed, r > 0 { Text("−\(r)") }
-                                    if file.added == nil { Text("binary") }
-                                }
-                                .font(Theme.codeSmall).foregroundStyle(Theme.secondary)
+    private func sectionLabel(_ title: String, count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+            Spacer()
+            Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.secondary)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.control).foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 10).frame(height: 28, alignment: .leading)
+    }
+
+    // MARK: Files
+
+    private var files: some View {
+        ScrollView {
+            VStack(spacing: 1) {
+                ForEach(git.files) { file in
+                    Button { openDiff(file) } label: {
+                        HStack(spacing: 8) {
+                            Text(file.status == .untracked || file.status == .added ? "A" : file.status.rawValue)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(file.status == .conflicted ? Theme.attention : Theme.secondary)
+                                .frame(width: 16)
+                            Text(file.path).font(Theme.codeControl).foregroundStyle(Theme.text)
+                                .lineLimit(1).truncationMode(.head)
+                            Spacer(minLength: 8)
+                            HStack(spacing: 6) {
+                                if let a = file.added, a > 0 { Text("+\(a)") }
+                                if let r = file.removed, r > 0 { Text("−\(r)") }
+                                if file.added == nil { Text("binary") }
                             }
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
-                            .contentShape(Rectangle())
+                            .font(Theme.codeSmall).foregroundStyle(Theme.secondary)
                         }
-                        .buttonStyle(RowStyle())
-                        .help(file.oldPath.map { "Renamed from \($0)" } ?? "Show the diff")
-                        .contextMenu {
-                            Button("Show Diff") { openDiff(file) }
-                            if file.status != .deleted {
-                                Button(FileActions.appName(for: file.url).map { "Open in \($0)" } ?? "Open") { FileActions.open(file.url) }
-                                Button("Show in Finder") { FileActions.reveal(file.url) }
-                            }
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowStyle())
+                    .help(file.oldPath.map { "Renamed from \($0). Click for the diff." } ?? "Show the diff")
+                    .contextMenu {
+                        Button("Show Diff") { openDiff(file) }
+                        if file.status != .deleted {
+                            Button(FileActions.appName(for: file.url).map { "Open in \($0)" } ?? "Open") { FileActions.open(file.url) }
+                            Button("Show in Finder") { FileActions.reveal(file.url) }
                         }
                     }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 300)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, -8)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 280)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The message, with "Message drafted by Claude" over a draft (MonoGit).
+    // MARK: The message
+
+    /// Like the dropdown's filter field; "Drafted by Claude" over a draft.
     private var messageField: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if git.drafting || (git.messageIsDraft && !git.message.isEmpty) || git.draftError != nil {
                 HStack(spacing: 6) {
-                    SparkleGlyph().stroke(Theme.accent, style: .init(lineWidth: 1.4, lineJoin: .round)).frame(width: 11, height: 11)
-                    Text(git.drafting ? "Claude is drafting a message…" : git.draftError != nil ? "Couldn’t draft a message" : "Message drafted by Claude")
+                    SparkleGlyph().stroke(Theme.accent, style: .init(lineWidth: 1.4, lineJoin: .round)).frame(width: 10, height: 10)
+                    Text(git.drafting ? "Claude is drafting a message…" : git.draftError != nil ? "Couldn’t draft a message" : "Drafted by Claude")
                     Spacer()
                     if !git.drafting {
                         Button("Draft Again") { git.draftMessage(force: true) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
@@ -135,79 +175,70 @@ struct GitPopover: View {
             TextField("", text: Binding(get: { git.message }, set: { git.message = $0; git.messageIsDraft = false }),
                       prompt: Text("Commit message").foregroundStyle(Theme.faint), axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(Theme.content)
+                .font(Theme.control)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1...6)
                 .focused($messageFocused)
-                .onSubmit { commit(push: git.canPush) }
+                .onSubmit { if let a = actions.first, a.enabled { a.run() } }
         }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Theme.filterField, in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private var canCommit: Bool {
-        git.busy == nil && !git.files.isEmpty && !git.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    // MARK: Actions
+
+    struct Action: Identifiable {
+        let id: String
+        let symbol: String
+        let title: String
+        let key: String?
+        let enabled: Bool
+        let run: () -> Void
     }
 
-    private var buttons: some View {
-        HStack(spacing: 8) {
-            if !git.files.isEmpty {
-                if git.canPush {
-                    Button("Commit & Push") { commit(push: true) }.buttonStyle(GitButtonStyle(primary: true, wide: true))
-                        .disabled(!canCommit)
-                    Button("Commit") { commit(push: false) }.buttonStyle(GitButtonStyle()).disabled(!canCommit)
-                } else {
-                    Button("Commit") { commit(push: false) }.buttonStyle(GitButtonStyle(primary: true, wide: true))
-                        .disabled(!canCommit)
-                }
-            } else if git.unpushedCount > 0 {
-                Button("Push") { git.push() }.buttonStyle(GitButtonStyle(primary: true, wide: true)).disabled(git.busy != nil)
-            } else if git.behind > 0 {
-                Button("Pull") { git.pull() }.buttonStyle(GitButtonStyle(primary: true, wide: true)).disabled(git.busy != nil)
+    /// What applies now, the default (⏎) first.
+    private var actions: [Action] {
+        let idle = git.busy == nil
+        let ok = idle && !git.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var list: [Action] = []
+        if !git.files.isEmpty {
+            if git.canPush {
+                list.append(Action(id: "cp", symbol: "arrow.up.circle", title: "Commit & Push", key: "⏎", enabled: ok) { commit(push: true) })
+                list.append(Action(id: "c", symbol: "checkmark.circle", title: "Commit", key: nil, enabled: ok) { commit(push: false) })
             } else {
-                Spacer()
+                list.append(Action(id: "c", symbol: "checkmark.circle", title: "Commit", key: "⏎", enabled: ok) { commit(push: false) })
             }
-            Menu {
-                Button("Push") { git.push() }.disabled(git.busy != nil || git.unpushedCount == 0)
-                Button("Pull") { git.pull() }.disabled(git.busy != nil || git.upstream == nil)
-                Button("Check Remote") { git.checkRemote() }.disabled(git.upstream == nil)
-                Divider()
-                Button("Copy Branch Name") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(git.branch ?? "", forType: .string)
-                }
-                .disabled(git.branch == nil)
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("More Git actions")
         }
+        if git.unpushedCount > 0 {
+            list.append(Action(id: "push", symbol: "arrow.up", title: "Push", key: list.isEmpty ? "⏎" : nil, enabled: idle) { git.push() })
+        }
+        if git.behind > 0 {
+            list.append(Action(id: "pull", symbol: "arrow.down", title: "Pull", key: list.isEmpty ? "⏎" : nil, enabled: idle) { git.pull() })
+        }
+        return list
+    }
+
+    private func actionRow(_ a: Action) -> some View {
+        Button(action: a.run) {
+            HStack(spacing: 8) {
+                Image(systemName: a.symbol).font(.system(size: 12)).foregroundStyle(Theme.secondary).frame(width: 16)
+                Text(a.title).font(Theme.control).foregroundStyle(Theme.text)
+                Spacer()
+                if let key = a.key { Text(key).font(Theme.shortcut).foregroundStyle(Theme.secondary) }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+            .opacity(a.enabled ? 1 : 0.4)
+        }
+        .buttonStyle(RowStyle())
+        .disabled(!a.enabled)
+        .help(a.key.map { "\(a.title) (\($0))" } ?? a.title)
     }
 
     private func commit(push: Bool) {
-        guard canCommit else { return }
+        guard git.busy == nil, !git.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         git.commit(git.message, push: push)
-    }
-}
-
-struct GitButtonStyle: ButtonStyle {
-    var primary = false
-    var wide = false
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: primary ? .medium : .regular))
-            .foregroundStyle(primary ? Color.white : Theme.text)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: wide ? .infinity : nil)
-            .frame(height: 30)
-            .background(primary ? Theme.accent : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
     }
 }
 

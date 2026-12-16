@@ -88,35 +88,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             guard let b = window.standardWindowButton(kind) else { continue }
             b.superview?.addSubview(b, positioned: .above, relativeTo: host)
-            // AppKit puts them back on its own line when it lays out the
-            // title bar: each time, onto the bar's middle again.
-            b.postsFrameChangedNotifications = true
-            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: b, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.centreWindowButtons() }
-            }
         }
         updateLeadingInset()
-        centreWindowButtons()
     }
 
-    /// macOS's compact title bar (the empty `.unifiedCompact` toolbar).
+    /// macOS's compact title bar (the empty `.unifiedCompact` toolbar): the
+    /// window buttons sit on its middle, and so do the bar's controls.
     static let systemBarHeight: CGFloat = 40
-
-    /// Moves the window buttons down onto the taller bar's middle. Not in
-    /// full screen, where macOS shows them in a bar of its own.
-    private func centreWindowButtons() {
-        guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        let target = window.frame.height - Theme.titleBarHeight / 2   // the bar's middle, from the window's bottom
-        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let b = window.standardWindowButton(kind), let bar = b.superview else { continue }
-            let mid = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil).y
-            let shift = target - mid
-            guard abs(shift) > 0.25 else { continue }
-            var origin = b.frame.origin
-            origin.y += bar.isFlipped ? -shift : shift
-            b.setFrameOrigin(origin)
-        }
-    }
 
     /// The pill starts 18 pt after the zoom button (the canvas: 8 + 10).
     private func updateLeadingInset() {
@@ -283,9 +261,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             FloatingPanel.shared.close()
             project?.openDiff(file.path)
         }, close: { FloatingPanel.shared.close() })
-        let width: CGFloat = 420
+        let width: CGFloat = 360
         FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: window.frame.width - width - 12, y: Theme.titleBarHeight - 2),
-                                  width: width) { [weak self] in
+                                  width: width, style: .field) { [weak self] in
             self?.state.gitOpen = false
             self?.refresh()
         }
@@ -412,16 +390,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Window delegate
 
-    func windowDidResize(_ notification: Notification) {
-        updateLeadingInset()
-        centreWindowButtons()
-    }
+    func windowDidResize(_ notification: Notification) { updateLeadingInset() }
 
     func windowDidEnterFullScreen(_ notification: Notification) { updateLeadingInset() }
-    func windowDidExitFullScreen(_ notification: Notification) {
-        updateLeadingInset()
-        centreWindowButtons()
-    }
+    func windowDidExitFullScreen(_ notification: Notification) { updateLeadingInset() }
 
     func windowWillClose(_ notification: Notification) {
         gitTimer?.invalidate()

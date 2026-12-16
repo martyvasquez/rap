@@ -43,8 +43,11 @@ enum Theme {
     static let groupColors: [UInt32] = [0xA596F2, 0x78B8B4, 0xE8A86B, 0x7FB0F0, 0xE88AA8, 0xA8C97F, 0x9498A0]
 
     // Metrics
-    /// The bar is taller than macOS's compact title bar (40): the content
-    /// starts lower and the window buttons are moved down to its middle.
+    /// Where the content starts. macOS's compact title bar is 40 with the
+    /// window buttons on its middle, and the bar's controls share that line;
+    /// the content starts 4 lower, for room under the bar. (Moving the window
+    /// buttons down instead doesn't hold: AppKit lays each out again on its
+    /// own, and they ended up at different heights.)
     static let titleBarHeight: CGFloat = 44
     static let panelInset: CGFloat = 8
     static let panelRadius: CGFloat = 10
