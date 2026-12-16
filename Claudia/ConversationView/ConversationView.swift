@@ -88,6 +88,7 @@ struct ConversationView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
         .environment(\.forkAction, fork)
+        .environment(\.fileRoot, conversation.cwd)
     }
 }
 

@@ -426,6 +426,15 @@ restore. The split's last pane can't float; if it closes, the frontmost
 floating pane takes its place. Floats are saved with the tab. Not built
 (Rex's polish): morph animations, corner snapping, docking by drag.
 
+## File paths in conversations (2026-12-16)
+
+A path in Claude's replies (in backticks or not: `Claudia/App/x.swift`,
+`~/.claude.json`, `/abs/file:42`) is a link when the file exists (relative
+ones from the project's folder; `:line` ignored), keeping its colour, with a
+pointing hand. Click: shown in the Finder. Right-click: Show in Finder, Open
+in its app, Copy Path. Tool steps on a file (Read, Edit, Write…) do the same
+when expanded. `FileLinks` finds them (tested). Toasty never did this.
+
 ## Terminal names
 
 Terminals are "Terminal 1", "Terminal 2"… in tabs, pane headers, capsules

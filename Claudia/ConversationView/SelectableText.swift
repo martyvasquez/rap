@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var quoteAction: (([String]) -> Void)? = nil
     /// "Fork from here" on a turn's last reply.
     @Entry var forkAction: ((ConversationItem) -> Void)? = nil
+    /// The project's folder: relative file paths in replies are found from it.
+    @Entry var fileRoot: String? = nil
 }
 
 /// Reply text in a real text view, so a selection can be read: Return (or
@@ -50,7 +52,8 @@ struct ReplyTextView: NSViewRepresentable {
         v.textContainer?.lineFragmentPadding = 0
         v.textContainer?.widthTracksTextView = true
         v.isVerticallyResizable = false
-        v.linkTextAttributes = [.foregroundColor: NSColor(hex: 0x419CFF), .cursor: NSCursor.pointingHand]
+        v.linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        v.delegate = v
         v.selectedTextAttributes = [.backgroundColor: NSColor(hex: 0x0A84FF, alpha: 0.35)]
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         v.textStorage?.setAttributedString(text)
@@ -82,8 +85,37 @@ struct ReplyTextView: NSViewRepresentable {
     }
 }
 
-final class QuoteTextView: NSTextView {
+final class QuoteTextView: NSTextView, NSTextViewDelegate {
     var quote: (([String]) -> Void)?
+
+    /// A file path clicked: shown in the Finder. Web links open as usual.
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let url = link as? URL, url.isFileURL else { return false }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        return true
+    }
+
+    @objc private func revealFile(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+
+    @objc private func openFile(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func copyFilePath(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.path, forType: .string)
+    }
+
+    /// The file a link at a point names, for its menu.
+    private func fileLink(at point: NSPoint) -> URL? {
+        let i = characterIndexForInsertion(at: point)
+        guard let storage = textStorage, i < storage.length,
+              let url = storage.attribute(.link, at: i, effectiveRange: nil) as? URL, url.isFileURL else { return nil }
+        return url
+    }
     var onPill: ((CGPoint?) -> Void)?
 
     /// One selection at a time across the transcript's replies: starting
@@ -160,6 +192,25 @@ final class QuoteTextView: NSTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
+        // On a file path: Show in Finder, Open, Copy Path.
+        if let menu, let url = fileLink(at: convert(event.locationInWindow, from: nil)) {
+            func item(_ title: String, _ action: Selector) -> NSMenuItem {
+                let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                i.target = self
+                i.representedObject = url
+                return i
+            }
+            let open = NSWorkspace.shared.urlForApplication(toOpen: url).map {
+                "Open in " + FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "")
+            } ?? "Open"
+            let items: [NSMenuItem] = [
+                item("Show in Finder", #selector(revealFile(_:))),
+                item(open, #selector(openFile(_:))),
+                item("Copy Path", #selector(copyFilePath(_:))),
+                .separator(),
+            ]
+            for (i, item) in items.enumerated() { menu.insertItem(item, at: i) }
+        }
         if let menu, quote != nil, !selectedStrings.isEmpty {
             let item = NSMenuItem(title: "Quote in Reply", action: #selector(quoteSelection(_:)), keyEquivalent: "'")
             item.target = self
@@ -173,7 +224,8 @@ final class QuoteTextView: NSTextView {
 extension Markdown {
     /// Inline Markdown as AppKit text, in the design's colours: 13/22 SF
     /// Mono, bold in white, code in light blue, links in the link blue.
-    static func nsInline(_ text: String, color: NSColor = NSColor(hex: 0xDFE0E0), bold: Bool = false) -> NSAttributedString {
+    static func nsInline(_ text: String, color: NSColor = NSColor(hex: 0xDFE0E0), bold: Bool = false,
+                         root: String? = nil) -> NSAttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let parsed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         let regular = NSFont.monospacedSystemFont(ofSize: 13, weight: bold ? .semibold : .regular)
@@ -194,8 +246,16 @@ extension Markdown {
                 font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
             }
             var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fg, .paragraphStyle: para]
-            if let link = run.link { attrs[.link] = link }
+            if let link = run.link {
+                attrs[.link] = link
+                attrs[.foregroundColor] = NSColor(hex: 0x419CFF)
+            }
             out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attrs))
+        }
+        // Paths to files that exist: click to show them in the Finder.
+        for (range, url) in FileLinks.find(in: out.string, root: root)
+        where out.attribute(.link, at: range.location, effectiveRange: nil) == nil {
+            out.addAttribute(.link, value: url, range: range)
         }
         return out
     }

@@ -129,6 +129,7 @@ enum Markdown {
 /// A reply's Markdown, laid out.
 struct MarkdownView: View {
     let text: String
+    @Environment(\.fileRoot) private var root
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -141,20 +142,20 @@ struct MarkdownView: View {
     @ViewBuilder private func view(for block: Markdown.Block) -> some View {
         switch block {
         case .paragraph(let s):
-            SelectableText(text: Markdown.nsInline(s))
+            SelectableText(text: Markdown.nsInline(s, root: root))
         case .heading(_, let s):
-            SelectableText(text: Markdown.nsInline(s, color: .white, bold: true))
+            SelectableText(text: Markdown.nsInline(s, color: .white, bold: true, root: root))
         case .item(let marker, let indent, let s):
             // Top-aligned: a text view has no baseline for SwiftUI to match.
             HStack(alignment: .top, spacing: 10) {
                 Text(marker).foregroundStyle(Theme.accent).font(Theme.content)
-                SelectableText(text: Markdown.nsInline(s))
+                SelectableText(text: Markdown.nsInline(s, root: root))
             }
             .padding(.leading, CGFloat(indent) * 20)
         case .quote(let s):
             HStack(spacing: 10) {
                 Rectangle().fill(Theme.faint).frame(width: 2)
-                SelectableText(text: Markdown.nsInline(s, color: NSColor.white.withAlphaComponent(0.55)))
+                SelectableText(text: Markdown.nsInline(s, color: NSColor.white.withAlphaComponent(0.55), root: root))
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(_, let code):

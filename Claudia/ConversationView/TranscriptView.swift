@@ -273,6 +273,13 @@ private struct StepView: View {
     @ObservedObject var item: ConversationItem
     let cwd: String
 
+    /// The file the step worked on, if it names one that exists.
+    private var file: URL? {
+        guard let p = (item.input["file_path"] ?? item.input["notebook_path"]) as? String,
+              let path = FileLinks.resolve(p, root: cwd), FileManager.default.fileExists(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if item.kind == .thinking {
@@ -282,6 +289,20 @@ private struct StepView: View {
                     Text(ToolInfo.line(item.toolName, item.input, cwd: cwd)).foregroundStyle(Theme.text)
                     if let s = item.elapsed, !item.finalized { Text("\(Int(s))s").foregroundStyle(Theme.faint) }
                 }
+                .contentShape(Rectangle())
+                // A step on a file: click to show it in the Finder; right-click for more.
+                .onTapGesture { if let url = file { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+                .contextMenu {
+                    if let url = file {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        Button(FileActions.appName(for: url).map { "Open in \($0)" } ?? "Open") { NSWorkspace.shared.open(url) }
+                        Button("Copy Path") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(url.path, forType: .string)
+                        }
+                    }
+                }
+                .help(file.map { "\($0.path) (click to show in the Finder)" } ?? "")
                 if let result = item.result, !result.isEmpty {
                     Text(ToolInfo.resultPreview(result)).font(Theme.contentSmall)
                         .foregroundStyle(item.resultIsError ? Theme.error : Theme.faint).lineSpacing(3)

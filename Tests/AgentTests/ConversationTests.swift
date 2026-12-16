@@ -316,3 +316,30 @@ final class Gate {
         #expect(c.forkSource == nil && c.launch == AgentLaunch(resume: "new-1"))
     }
 }
+
+/// File paths in replies, found only when they exist.
+@Suite struct FileLinksTests {
+    let files: Set<String> = ["/proj/Claudia/App/Theme.swift", "/proj/README.md", "/home/u/.claude.json", "/abs/file.txt"]
+
+    private func links(_ text: String) -> [String] {
+        let ns = text as NSString
+        return FileLinks.find(in: text, root: "/proj", exists: { files.contains($0) || $0.hasPrefix(NSHomeDirectory()) && $0.hasSuffix(".claude.json") })
+            .map { ns.substring(with: $0.0) }
+    }
+
+    @Test func relativeAbsoluteAndNamedFiles() {
+        #expect(links("Changed Claudia/App/Theme.swift and README.md.") == ["Claudia/App/Theme.swift", "README.md"])
+        #expect(links("See /abs/file.txt:42, then go on") == ["/abs/file.txt:42"])
+        #expect(links("Your ~/.claude.json has it") == ["~/.claude.json"])
+    }
+
+    @Test func wordsAndMissingFilesAreLeftAlone() {
+        #expect(links("This is v2.1.348 and a/b testing of e.g. things") == [])
+        #expect(links("Open https://example.com/a.html now") == [])
+        #expect(links("Claudia/Missing.swift") == [])
+    }
+
+    @Test func lineSuffixesResolveToTheFile() {
+        #expect(FileLinks.resolve("Claudia/x.swift:12:3", root: "/r") == "/r/Claudia/x.swift")
+    }
+}
