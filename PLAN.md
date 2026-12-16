@@ -9,6 +9,9 @@ a Claude front end called "Claudia" could read as an Anthropic product.
 
 ## Goals
 
+- **Simple.** Fewer features and less code than Toasty, on purpose.
+- **No Node, or no Claudia.** Milestone 0 proves Swift can run `claude`
+  without Node or the Agent SDK. If it can't, the project stops there.
 - **Lean, fast, refined.** Native Swift, macOS 26. Requirements for a user:
   macOS and Claude Code, nothing else. **No Node.js.**
 - **Keep the native conversation view.** It is the reason the app exists;
@@ -20,7 +23,8 @@ a Claude front end called "Claudia" could read as an Anthropic product.
 ## Design
 
 The look is the point as much as the features: simple, dark, modern, and it
-should feel like building something. Reference:
+should feel like building something. **Dark only**: one theme (Ink), no
+light mode, no theme setting. Reference:
 [`docs/design/reference-rex.png`](docs/design/reference-rex.png) (the Rex
 app). What to take from it:
 
@@ -66,8 +70,8 @@ Rex app: no bundled text fonts, system and system-monospaced font calls).
 **The window** (`Mono.dc.html`). **There is no sidebar.**
 
 - **Title bar, 44 px**, in the chrome colour with no line under it:
-  traffic lights; the project pill (folder icon, name, an orange dot when
-  another project needs input, chevron); the tabs; a +; then, alone on
+  traffic lights; the project pill (folder icon, name, chevron; the
+  canvas's orange dot waits on the status-dot decision below); the tabs; a +; then, alone on
   the right, the Git button.
 - **Tabs** are plain text, 13 px SF Pro, short names (`heading-rename`). The
   active tab gets a faint fill (white 8%), no border or shadow. A terminal
@@ -91,7 +95,7 @@ Rex app: no bundled text fonts, system and system-monospaced font calls).
 **Project groups** (`MonoGroups.dc.html`). The pill opens a 410 px
 popover: "Filter or create…"; groups as collapsible headers with a coloured
 folder icon (Archive collapsed, with a count); each project row shows its
-status dot, its branch, and ⌘1…⌘9; a check and a blue tint on the current
+branch and ⌘1…⌘9 (status dot: see below); a check and a blue tint on the current
 one. Then New Project… ⇧⌘N and New Group…. A project's context menu:
 Open in New Window, Rename…, Move to Group ▸ (groups with colour swatches,
 New Group…, No Group), Remove.
@@ -106,7 +110,11 @@ Push (blue), Commit, and a ⋯ menu.
 you choose: start a conversation or open a terminal in it. That empty new
 tab isn't drawn yet.
 
-Palette, from the canvas (theme "Ink"; a "Graphite" alternative exists):
+**⌘1…⌘9, as in Rex.** With the project popover open, ⌘1…⌘9 jumps to a
+project. Otherwise ⌘1…⌘9 switches tabs in the current project.
+
+Palette, from the canvas (theme "Ink"; the canvas's "Graphite" alternative
+is not used):
 
 | Token | Ink | Use |
 |---|---|---|
@@ -125,12 +133,11 @@ The canvas was drawn for Toasty, so some of it doesn't apply:
 
 - **Leave out** the Dictate button in the composer. "Remove from Toasty"
   becomes "Remove".
-- **Status dots stay** (orange needs input, blue finished) on project
-  rows and the pill. They come from the app's own sessions, not from
-  Toasty's transcript-reading activity code, so they're cheap;
-  notifications can still wait. The monospace tabs dropped their dot, so a
-  finished tab is only brighter text (white 85% against 55%); check that
-  reads clearly enough in the app.
+- **Status dots: undecided, later.** The canvas puts them on project rows
+  and the pill (orange needs input, blue finished). Leave them out of the
+  first milestones and decide once conversations run. If they come back,
+  they come from the app's own sessions, not from Toasty's
+  transcript-reading activity code.
 - **"Message drafted by Claude"** in the Git popover needs a model call.
   Milestone 3 ships with a plain message field; drafting comes after.
 
@@ -190,8 +197,8 @@ The research is already done in Toasty; read these before writing the client:
   duplicate `request_id` guard, environment variables, shutdown order
   (close stdin, SIGTERM after 2 s, SIGKILL 5 s later), error text.
 
-The research was against Claude Code 2.1.322; recheck it against the
-installed version before building on it.
+The research was against Claude Code 2.1.322; milestone 0 rechecks it
+against the installed version (2.1.348 as of 2026-12-15).
 
 Put the client behind a small session protocol (`AgentSession`: start,
 send, interrupt, respond to a request, set model and mode, a stream of
@@ -199,12 +206,51 @@ events) so a second agent can be added later without touching the views.
 
 ## Milestones
 
+0. **Prove no Node. A go/no-go gate; nothing else starts until it passes.**
+   A small Swift command-line program, not the app, that launches the
+   installed `claude` directly and has no Node or Agent SDK anywhere.
+   Toasty's POC 1 (`toasty/docs/no-node-poc/1-direct-protocol/`) did most of
+   this against Claude Code 2.1.322; 2.1.348 is installed now, so rerun
+   and extend it rather than trust it. It must show, against the installed
+   version:
+   - start a session, send a prompt, stream the reply (partial messages);
+   - a permission prompt (`can_use_tool`) answered allow and deny, with
+     `toolUseID`;
+   - interrupt mid-turn;
+   - set model and permission mode;
+   - resume a session by id;
+   - send an image;
+   - shut down cleanly (close stdin, SIGTERM after 2 s, SIGKILL 5 s later),
+     leaving no orphaned processes.
+
+   **Pass:** all of these work. **Fail:** any of them needs Node or the SDK
+   with no Swift workaround: stop the project and keep using Toasty. Fork
+   is not part of the gate (it is wanted later, and its options don't need
+   Node either). Write the result into this plan, with the version tested.
+
+   **Result: PASS** on Claude Code 2.1.348, 2026-12-15, 14/14 checks on
+   two runs (`gate/gate.swift`, output in `gate/results-2.1.348.txt`).
+   Each check tests the effect (file written or not, reply content), not
+   only the "success" reply. Notes for milestone 2:
+   - With a background task running, closing stdin is not enough: `claude`
+     needed the SIGTERM (exit 143), then cleaned up its own children. With
+     none, it exits 0 when stdin closes. Keep the SDK's shutdown order.
+   - The interrupted turn exits with `error_during_execution`, and the
+     session keeps working afterwards: don't show that as an error.
+   - The long turn waited 11–21 s before its first text; likely thinking,
+     which the gate doesn't count. Check thinking deltas reach the view.
+   - The gate still identifies as the SDK (`CLAUDE_CODE_ENTRYPOINT=sdk-ts`,
+     `CLAUDE_AGENT_SDK_VERSION=0.3.319`). Decide whether Claudia keeps that.
+   - `claude` sent no other control requests and no cancels in these runs.
 1. **Skeleton.** `project.yml`, app shell, one window styled per Design
    (title bar tabs, project switcher), projects and groups, terminal
    tabs. Usable as a terminal app.
 2. **Conversations.** The Swift `claude` client behind `AgentSession`;
    the conversation view ported onto it. Streaming, permission prompts,
-   model and mode menus, interrupt, resume, images. No fork yet, but keep
+   model and mode menus, interrupt, resume, images. Restore open tabs and
+   their conversations on relaunch (nice to have: terminals reopen as
+   fresh shells in the same folder; conversations resume by session id).
+   No fork yet, but keep
    room for it: keep each transcript entry's uuid on its item, and leave a
    place in the item menu where "Fork from here" will go.
 3. **Git.** Changes, diffs, git actions. Nothing else for now.

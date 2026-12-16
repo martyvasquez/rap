@@ -1,0 +1,71 @@
+# claude 2.1.348, 2026-12-15, run 1
+      1ms  claude:  /Users/martyvasquez/.local/bin/claude → /Users/martyvasquez/.local/share/claude/versions/2.1.348
+      1ms  project: /private/tmp/claude-501/-Users-martyvasquez-Development-claudia/47fa8cfb-1075-41dd-a646-c83f5637b040/scratchpad/gate-proj
+      3ms  started claude, pid 94004
+      3ms  — initialize
+    123ms  PASS  initialize  (120 ms, Claude Code 2.1.348, 14 models)
+    123ms  — set model and permission mode
+    148ms  PASS  set_model haiku
+    174ms  PASS  set_permission_mode default
+    174ms  — permission: allow
+   1544ms        permission: Write → allow
+   2270ms  PASS  permission prompt, allowed  (asks ["Write"], file written, reply "DONE")
+   2270ms  PASS  model in use is Haiku  (modelUsage ["claude-haiku-5-5"])
+   2270ms  — permission: deny
+   3640ms        permission: Write → deny
+   4410ms  PASS  permission prompt, denied  (asks ["Write"], file not written, reply "DENIED")
+   4410ms  — permission mode acceptEdits takes effect
+   6362ms  PASS  set_permission_mode acceptEdits  (asks [], file written)
+   6387ms  — streaming and interrupt
+  27763ms  PASS  streaming (partial messages)  (3 text deltas before the turn ended)
+  28298ms  PASS  interrupt  (result error_during_execution, 37 lines streamed)
+  29194ms  PASS  session continues after interrupt  (reply "AFTER")
+  29194ms  — image
+  29781ms  PASS  image attachment  (reply "Blue")
+  29781ms  — shutdown with a background process running
+  31286ms        claude has 2 descendant process(es): [94168, 94172]
+  34668ms  PASS  clean shutdown  (needed SIGTERM, status 143)
+  34668ms  PASS  no orphaned processes  (2 descendant(s) all gone)
+  34668ms  — resume in a new process
+  35525ms  PASS  resume by session id  (session ea8cd066-d5c5-4fb0-a819-52af5abd009b, reply "toasted")
+  36066ms        resumed session: exited after stdin closed, status 0
+
+14/14 checks passed
+
+GATE: PASS
+
+# run 2
+      1ms  claude:  /Users/martyvasquez/.local/bin/claude → /Users/martyvasquez/.local/share/claude/versions/2.1.348
+      2ms  project: /var/folders/nh/n8pfld39511521z06xc0d85r0000gn/T/claudia-gate-C00737B7
+      2ms  started claude, pid 94241
+      2ms  — initialize
+     99ms  PASS  initialize  (97 ms, Claude Code 2.1.348, 14 models)
+     99ms  — set model and permission mode
+    124ms  PASS  set_model haiku
+    150ms  PASS  set_permission_mode default
+    150ms  — permission: allow
+   1403ms        permission: Write → allow
+   2130ms  PASS  permission prompt, allowed  (asks ["Write"], file written, reply "DONE")
+   2130ms  PASS  model in use is Haiku  (modelUsage ["claude-haiku-5-5"])
+   2130ms  — permission: deny
+   3252ms        permission: Write → deny
+   3965ms  PASS  permission prompt, denied  (asks ["Write"], file not written, reply "DENIED")
+   3965ms  — permission mode acceptEdits takes effect
+   5706ms  PASS  set_permission_mode acceptEdits  (asks [], file written)
+   5732ms  — streaming and interrupt
+  17179ms  PASS  streaming (partial messages)  (7 text deltas before the turn ended)
+  17723ms  PASS  interrupt  (result error_during_execution, 42 lines streamed)
+  18727ms  PASS  session continues after interrupt  (reply "AFTER")
+  18727ms  — image
+  19424ms  PASS  image attachment  (reply "Blue")
+  19424ms  — shutdown with a background process running
+  21076ms        claude has 2 descendant process(es): [94362, 94365]
+  24353ms  PASS  clean shutdown  (needed SIGTERM, status 143)
+  24353ms  PASS  no orphaned processes  (2 descendant(s) all gone)
+  24353ms  — resume in a new process
+  25713ms  PASS  resume by session id  (session c3e0861c-63a8-4eca-9564-23ca2e8b608b, reply "toasted")
+  26149ms        resumed session: exited after stdin closed, status 0
+
+14/14 checks passed
+
+GATE: PASS
