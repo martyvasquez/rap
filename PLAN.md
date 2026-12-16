@@ -141,8 +141,10 @@ The canvas was drawn for Toasty, so some of it doesn't apply:
   first milestones and decide once conversations run. If they come back,
   they come from the app's own sessions, not from Toasty's
   transcript-reading activity code.
-- **"Message drafted by Claude"** in the Git popover needs a model call.
-  Milestone 3 ships with a plain message field; drafting comes after.
+- **No "Message drafted by Claude"** in the Git popover: a plain message
+  field. Drafting costs a model call each time, and committing through
+  Claude in the conversation gives a better message anyway (decided
+  2026-12-16).
 
 The conversation view's code starts from Toasty's (`ClaudeTypography.swift`,
 `ClaudeStyle.swift`, `App/Theme.swift`) and is restyled to the monospace
@@ -318,8 +320,16 @@ events) so a second agent can be added later without touching the views.
    - **The mode** shows as a word left of the model menu, coloured by mode.
    - **Tab labels:** orange while Claude waits on you, brighter while it
      works; no dots.
-   - **The agent starts when a conversation tab is shown**, so the model
-     menu has Claude Code's list before the first prompt.
+   - **The agent starts on the first prompt**, not when a tab is shown:
+     starting `claude` runs the user's SessionStart hooks and MCP servers,
+     which looking at a tab shouldn't do (T3 Code avoids it the same way).
+     The model menu uses the list saved from the last session that started
+     (`ModelCatalog`); before any ever has, it says models appear after
+     the first prompt.
+   - **Claudia identifies as the Agent SDK** (`sdk-ts`, the SDK version it
+     copies), as T3 Code does by using the real SDK, plus
+     `CLAUDE_AGENT_SDK_CLIENT_APP=claudia`. Not a decision: update
+     `ClaudeCodeSession.sdkVersion` when the rules are re-read from a newer SDK.
    - Not yet tried by hand: the question and plan cards, images in the app,
      the keyboard on the cards.
 

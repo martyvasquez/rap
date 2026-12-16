@@ -91,6 +91,7 @@ final class Conversation: ObservableObject, Identifiable {
         self.pickedModel = pickedModel
         self.title = title
         self.makeSession = makeSession
+        models = ModelCatalog.models
         // Until Claude Code says, the mode it will start in, from the settings files.
         if let mode = Self.configuredDefaultMode(cwd: cwd) {
             permissionMode = mode
@@ -268,7 +269,7 @@ final class Conversation: ObservableObject, Identifiable {
 
     // MARK: The agent
 
-    /// Starts the agent now (it otherwise starts with the first prompt).
+    /// Starts the agent; the first prompt does this.
     func startIfNeeded() {
         guard session == nil, !launching else { return }
         launching = true
@@ -283,7 +284,8 @@ final class Conversation: ObservableObject, Identifiable {
             session.onEvent = { [weak self] in self?.handle($0) }
             self.session = session
             let info = try await session.start()
-            models = info.models
+            if !info.models.isEmpty { models = info.models }
+            ModelCatalog.remember(info.models)
             commands = info.commands
             if let mode = info.permissionMode { noteModeChange(mode) }
             if let picked = pickedModel {

@@ -40,7 +40,6 @@ struct ConversationView: View {
         }
         .background(Theme.page)
         .environment(\.colorScheme, .dark)
-        .onAppear { conversation.startIfNeeded() }
     }
 }
 
@@ -294,7 +293,7 @@ private struct ModelMenu: View {
 
     var body: some View {
         Menu {
-            if conversation.models.isEmpty { Text("Starting Claude Code…") }
+            if conversation.models.isEmpty { Text("Models appear after the first prompt") }
             ForEach(conversation.models, id: \.value) { m in
                 Button {
                     conversation.setModel(m.value)
