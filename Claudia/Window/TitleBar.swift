@@ -206,7 +206,7 @@ struct TabButton: View {
         if let custom = tab.customName { return custom }
         switch tab.content {
         case .new: return "New Tab"
-        case .terminal(let s): return tab.activePane.customName ?? s.program ?? TerminalTabLabel.shell
+        case .terminal: return tab.activePane.terminalName
         case .conversation(let c): return c.displayTitle
         case .diff(let path): return (path as NSString).lastPathComponent
         }
@@ -218,7 +218,7 @@ struct TabButton: View {
             case .new:
                 Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
             case .terminal(let session):
-                TerminalTabLabel(session: session, selected: selected, name: tab.activePane.customName)
+                TerminalTabLabel(session: session, selected: selected, name: tab.activePane.terminalName)
             case .conversation(let conversation):
                 ConversationTabLabel(conversation: conversation, selected: selected)
             case .diff(let path):
@@ -282,11 +282,15 @@ private struct ConversationTabLabel: View {
     let selected: Bool
 
     var body: some View {
-        Text(conversation.displayTitle)
-            .font(Theme.control)
-            .foregroundStyle(conversation.needsInput ? Theme.attention
-                             : selected || conversation.phase == .working ? Theme.text : Theme.secondary)
-
+        // The sparkle (the app icon's star), as a terminal has `>_`.
+        HStack(spacing: 6) {
+            SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
+                .frame(width: 11, height: 11)
+            Text(conversation.displayTitle)
+                .font(Theme.control)
+                .foregroundStyle(conversation.needsInput ? Theme.attention
+                                 : selected || conversation.phase == .working ? Theme.text : Theme.secondary)
+        }
     }
 }
 
@@ -301,7 +305,7 @@ struct TerminalTabLabel: View {
         HStack(spacing: 6) {
             PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                 .frame(width: 12, height: 12)
-            Text(name ?? session.program ?? Self.shell).font(name == nil ? Theme.codeControl : Theme.control)
+            Text(name ?? "Terminal").font(Theme.control)
         }
         .foregroundStyle(selected ? Theme.text : Theme.secondary)
 
@@ -366,7 +370,7 @@ extension TabButton {
         var what: String
         switch tab.content {
         case .new: what = "New Tab"
-        case .terminal(let s): what = "\(s.program ?? TerminalTabLabel.shell) · \((s.directory as NSString).abbreviatingWithTildeInPath)"
+        case .terminal(let s): what = "\(tab.activePane.terminalName) · \((s.directory as NSString).abbreviatingWithTildeInPath)"
         case .conversation(let c):
             what = c.displayTitle + (c.needsInput ? " · waiting for you" : c.phase == .working ? " · working" : "")
         case .diff(let path): what = path

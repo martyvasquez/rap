@@ -276,7 +276,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private func tabTitle(_ tab: Tab) -> String? {
         switch tab.content {
         case .new: "New Tab"
-        case .terminal(let s): s.program ?? s.displayTitle
+        case .terminal: tab.activePane.terminalName
         case .conversation(let c): c.displayTitle
         case .diff(let path): path
         }

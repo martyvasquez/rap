@@ -462,7 +462,7 @@ struct PaneTitle: View {
         if let custom = pane.customName { return custom }
         switch pane.content {
         case .new: return inSplit ? "New Pane" : "New Tab"
-        case .terminal(let s): return s.program ?? TerminalTabLabel.shell
+        case .terminal: return pane.terminalName
         case .diff(let path): return (path as NSString).lastPathComponent
         case .conversation(let c): return c.displayTitle
         }
@@ -474,7 +474,7 @@ struct PaneTitle: View {
             case .new:
                 label(Image(systemName: "plus.square").font(.system(size: 12)), pane.customName ?? (inSplit ? "New Pane" : "New Tab"), nil)
             case .terminal(let session):
-                TerminalTitle(session: session, bright: bright, name: pane.customName)
+                TerminalTitle(session: session, bright: bright, name: pane.terminalName)
             case .conversation(let c):
                 ConversationTitle(conversation: c, bright: bright)
             case .diff(let path):
@@ -501,7 +501,7 @@ struct PaneTitle: View {
             HStack(spacing: 7) {
                 PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     .frame(width: 13, height: 13).foregroundStyle(Theme.secondary)
-                Text(name ?? session.program ?? TerminalTabLabel.shell).font(.system(size: 13, weight: .medium))
+                Text(name ?? "Terminal").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(bright ? Theme.text : Theme.secondary)
                 Text((session.directory as NSString).abbreviatingWithTildeInPath).font(.system(size: 13))
                     .foregroundStyle(Theme.faint).truncationMode(.head)
@@ -514,7 +514,8 @@ struct PaneTitle: View {
         let bright: Bool
         var body: some View {
             HStack(spacing: 7) {
-                Text("✻").font(.system(size: 13)).foregroundStyle(conversation.needsInput ? Theme.attention : Theme.secondary)
+                SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
+                    .frame(width: 12, height: 12)
                 Text(conversation.displayTitle).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(conversation.needsInput ? Theme.attention : bright ? Theme.text : Theme.secondary)
             }

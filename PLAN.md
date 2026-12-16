@@ -426,6 +426,12 @@ restore. The split's last pane can't float; if it closes, the frontmost
 floating pane takes its place. Floats are saved with the tab. Not built
 (Rex's polish): morph animations, corner snapping, docking by drag.
 
+## Terminal names
+
+Terminals are "Terminal 1", "Terminal 2"… in tabs, pane headers, capsules
+and the window title: each takes the lowest number free in its project.
+The header shows its folder beside the name; renaming overrides it.
+
 ## Renaming in place (2026-12-16)
 
 Hold a name for half a second (without moving): it becomes a text field.

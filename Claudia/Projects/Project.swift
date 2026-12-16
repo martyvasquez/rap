@@ -17,6 +17,8 @@ final class Pane: ObservableObject, Identifiable {
     /// A name given by hand (a terminal's; a conversation's name is the
     /// conversation's own). Nil: the automatic one.
     @Published fileprivate(set) var customName: String?
+    /// A terminal's number in its project: "Terminal 2".
+    @Published fileprivate(set) var terminalNumber: Int?
 
     init(id: UUID = UUID(), content: Content = .new) {
         self.id = id
@@ -32,6 +34,9 @@ final class Pane: ObservableObject, Identifiable {
         if case .conversation(let c) = content { return c }
         return nil
     }
+
+    /// A terminal's name: given by hand, else "Terminal 1", "Terminal 2"…
+    var terminalName: String { customName ?? "Terminal \(terminalNumber ?? 1)" }
 
     var diffPath: String? {
         if case .diff(let p) = content { return p }
@@ -161,7 +166,11 @@ final class Project: ObservableObject, Identifiable {
     func openTerminal(in tab: Tab, pane: Pane? = nil, directory: String? = nil) {
         let session = TerminalSession(cwd: directory ?? path)
         session.onPage = true
-        setContent(.terminal(session), of: pane ?? tab.activePane, in: tab)
+        let target = pane ?? tab.activePane
+        // The lowest number no other terminal in the project has.
+        let taken = Set(tabs.flatMap(\.panes).filter { $0.id != target.id && $0.terminal != nil }.compactMap(\.terminalNumber))
+        target.terminalNumber = (1...).first { !taken.contains($0) }
+        setContent(.terminal(session), of: target, in: tab)
     }
 
     /// Turns a pane (the tab's active one by default) into a conversation
