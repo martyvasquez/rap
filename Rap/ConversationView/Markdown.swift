@@ -162,7 +162,7 @@ struct MarkdownView: View {
             CodeBlock(code: code)
         case .table(let rows):
             ScrollView(.horizontal) {
-                Text(Markdown.tableText(rows)).foregroundStyle(Theme.reply).lineSpacing(4)
+                SelectableText(text: Markdown.nsPlain(Markdown.tableText(rows), size: 13), wraps: false)
             }
             .scrollIndicators(.never)
         case .rule:
@@ -178,8 +178,8 @@ struct CodeBlock: View {
 
     var body: some View {
         ScrollView([.horizontal]) {
-            Text(code).font(Theme.contentSmall).foregroundStyle(Theme.reply).lineSpacing(4)
-                .fixedSize(horizontal: true, vertical: false)
+            // A text view, so a selection can run through it.
+            SelectableText(text: Markdown.nsPlain(code, size: 12), wraps: false)
                 .padding(.horizontal, 12).padding(.vertical, 10)
         }
         .scrollIndicators(.never)

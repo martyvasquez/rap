@@ -20,6 +20,10 @@ protocol AgentSession: AnyObject {
     func setPermissionMode(_ mode: String) async throws -> String?
     func stopTask(_ id: String) async throws
     func contextUsage() async throws -> JSONObject
+    /// Remote Control (as /remote-control in the CLI): the session can be
+    /// continued from claude.ai or the Claude app. Turned on, returns the
+    /// session's link on claude.ai.
+    func setRemoteControl(_ enabled: Bool, name: String?) async throws -> URL?
     /// Ends the agent: closes its input, then SIGTERM after 2 s, SIGKILL 5 s later.
     func stop() async
 }
@@ -51,6 +55,11 @@ struct AgentInfo {
     var models: [Model]
     var commands: [Command]
     var permissionMode: String?
+    /// False when Remote Control can't work here (an organization's policy,
+    /// a login that isn't a claude.ai account).
+    var remoteControlAvailable = true
+    /// The user's Claude Code settings start Remote Control with every session.
+    var remoteControlAutoEnable = false
 
     struct Model: Equatable {
         var value: String

@@ -11,6 +11,17 @@ struct ConversationView: View {
     var fork: ((ConversationItem) -> Void)? = nil
     @ObservedObject private var appearance = Appearance.shared
     @State private var width: CGFloat = 10_000
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// At the end of the transcript, so new output keeps it there.
+    @State private var following = true
+    @State private var userScrolling = false
+
+    private struct ScrollState: Equatable {
+        /// How far the end is below what's showing.
+        var toEnd: CGFloat
+        var content: CGFloat
+        var container: CGFloat
+    }
 
     /// Full width when chosen, and when the pane is too narrow for the column.
     private var full: Bool { appearance.fullWidthConversations || width < Theme.column + 80 }
@@ -30,13 +41,31 @@ struct ConversationView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, sideInset)
                 .padding(.top, 28)
-                .padding(.bottom, 12)
+                // Clear of the fade above the composer, at rest.
+                .padding(.bottom, 12 + ComposerFade.height)
             }
             .defaultScrollAnchor(.bottom)
-            // Stay at the end when the composer grows (a quote added) or
-            // the reply grows, as long as you were at the end.
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .scrollPosition($position)
             .scrollIndicators(.automatic)
+            // Follow the end: as the reply grows, or the composer does (a
+            // quote added), stay at the end, as long as you're there.
+            // Scrolling up stops following; scrolling back to the end
+            // starts it again.
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+            }
+            .onScrollGeometryChange(for: ScrollState.self) { g in
+                ScrollState(toEnd: g.contentSize.height - g.contentOffset.y - g.containerSize.height,
+                            content: g.contentSize.height, container: g.containerSize.height)
+            } action: { old, new in
+                let resized = new.content != old.content || new.container != old.container
+                if userScrolling || !resized {
+                    // You scrolled (or something scrolled it): follow if it's at the end.
+                    following = new.toEnd < 30
+                } else if following {
+                    position.scrollTo(edge: .bottom)
+                }
+            }
             // A prompt just sent: show it at the bottom, whatever else moved.
             .onChange(of: conversation.items.count) { old, new in
                 guard new > old, let last = conversation.items.last, last.kind == .user else { return }
@@ -68,6 +97,7 @@ struct ConversationView: View {
                     .padding(.horizontal, Theme.panelInset).padding(.bottom, Theme.panelInset)
                 }
                 .padding(.top, 4)
+                .background { ComposerFade() }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     StatusLine(conversation: conversation)
@@ -82,6 +112,7 @@ struct ConversationView: View {
                 .padding(.horizontal, sideInset)
                 .padding(.top, 8)
                 .padding(.bottom, 20)
+                .background { ComposerFade() }
             }
         }
         .background(Theme.page)
@@ -89,6 +120,27 @@ struct ConversationView: View {
         .environment(\.colorScheme, .dark)
         .environment(\.forkAction, fork)
         .environment(\.fileRoot, conversation.cwd)
+        .environment(\.selectionGroup, ObjectIdentifier(conversation))
+    }
+}
+
+/// The page fading in behind the composer (as in Toasty): clear at the
+/// top, solid by the composer, so text scrolling under it softly
+/// disappears. Smoothstep, so no edge shows on bright text.
+private struct ComposerFade: View {
+    static let height: CGFloat = 28
+
+    var body: some View {
+        let stops = (0...8).map { i -> Gradient.Stop in
+            let t = Double(i) / 8
+            return .init(color: Theme.page.opacity(t * t * (3 - 2 * t)), location: t)
+        }
+        VStack(spacing: 0) {
+            LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom).frame(height: Self.height)
+            Theme.page
+        }
+        .padding(.top, -Self.height)
+        .allowsHitTesting(false)
     }
 }
 
@@ -181,23 +233,39 @@ struct Composer: View {
             if !conversation.attachments.isEmpty { attachments }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("❯").foregroundStyle(Theme.accent).font(Theme.content)
-                TextField("", text: $conversation.draft,
-                          prompt: Text("Ask Claude to make changes, or type / for commands").foregroundStyle(Theme.faint),
-                          axis: .vertical)
+                TextField("", text: $conversation.draft, prompt: placeholder, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(Theme.content)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1...12)
                     .focused($focused)
                     .onSubmit { conversation.submit() }
+                    // ⇧⏎: a new line where the caret is, rather than send.
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard press.modifiers.contains(.shift) else { return .ignored }
+                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor {
+                            editor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            conversation.draft += "\n"
+                        }
+                        return .handled
+                    }
                     .onKeyPress(.escape) {
                         guard conversation.phase == .working else { return .ignored }
                         conversation.interrupt()
                         return .handled
                     }
                     .onKeyPress(.tab, phases: .down) { press in
-                        guard press.modifiers.contains(.shift) else { return .ignored }
-                        conversation.cyclePermissionMode()
+                        if press.modifiers.contains(.shift) {
+                            conversation.cyclePermissionMode()
+                            return .handled
+                        }
+                        // Tab takes the suggestion, the caret at its end.
+                        guard press.modifiers.isEmpty, suggestion != nil else { return .ignored }
+                        conversation.acceptSuggestion()
+                        DispatchQueue.main.async {
+                            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+                        }
                         return .handled
                     }
                     .onPasteCommand(of: [.image, .fileURL]) { providers in load(providers) }
@@ -205,6 +273,7 @@ struct Composer: View {
             HStack(spacing: 4) {
                 // No key hints: the controls' tooltips name their keys.
                 Spacer()
+                if conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
                 ModeMenu(conversation: conversation)
                 ModelMenu(conversation: conversation)
                 Button(action: attach) {
@@ -223,6 +292,23 @@ struct Composer: View {
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
         .onAppear { focused = true }
         .onChange(of: conversation.composerFocus) { focused = true }
+    }
+
+    /// Claude Code's guess at the next prompt, while the composer is empty
+    /// and Claude is idle (not with quotes waiting to go).
+    private var suggestion: String? {
+        guard conversation.draft.isEmpty, conversation.phase == .idle, conversation.requests.isEmpty,
+              conversation.quotes.isEmpty else { return nil }
+        return conversation.suggestion
+    }
+
+    /// The suggestion, ghosted, with Tab to take it; otherwise the usual hint.
+    private var placeholder: Text {
+        if let suggestion {
+            let hint = Text("   ⇥ tab").foregroundStyle(Theme.faint.opacity(0.6))
+            return Text("\(Text(suggestion).foregroundStyle(Theme.faint))\(hint)")
+        }
+        return Text("Ask Claude to make changes, or type / for commands").foregroundStyle(Theme.faint)
     }
 
     private var canSend: Bool {
@@ -256,6 +342,7 @@ struct Composer: View {
             ForEach(Array(conversation.attachments.enumerated()), id: \.offset) { i, image in
                 Image(nsImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .imagePreview(image)
                     .overlay(alignment: .topTrailing) {
                         Button { conversation.attachments.remove(at: i) } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .black.opacity(0.6))
@@ -303,6 +390,17 @@ private struct ModeMenu: View {
         }
     }
 
+    static func detail(_ mode: String) -> String {
+        switch mode {
+        case "acceptEdits": "Edits files without asking"
+        case "plan": "Plans first; changes nothing"
+        case "auto": "Runs what’s safe, asks for the rest"
+        case "bypassPermissions": "Never asks. Use with care"
+        case "dontAsk": "Denies what isn’t already allowed"
+        default: "Asks before each edit and command"
+        }
+    }
+
     static func color(_ mode: String) -> Color {
         switch mode {
         case "acceptEdits": Color(hex: 0xA596F2)
@@ -314,23 +412,21 @@ private struct ModeMenu: View {
     }
 
     var body: some View {
-        Menu {
-            ForEach(modes, id: \.self) { mode in
-                Button {
+        ChoiceMenuButton(title: "Permission mode", hint: "⇧⇥", width: 290) {
+            modes.map { mode in
+                MenuChoice(id: mode, title: Self.label(mode), detail: Self.detail(mode),
+                           checked: mode == conversation.permissionMode, dot: Self.color(mode)) {
                     conversation.setPermissionMode(mode)
-                } label: {
-                    if mode == conversation.permissionMode { Label(Self.label(mode), systemImage: "checkmark") } else { Text(Self.label(mode)) }
                 }
             }
         } label: {
             Text(Self.label(conversation.permissionMode)).font(.system(size: 12))
                 .foregroundStyle(Self.color(conversation.permissionMode))
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.horizontal, 6)
         .help("Permission mode (⇧⇥)")
     }
 
@@ -339,22 +435,83 @@ private struct ModeMenu: View {
     }
 }
 
+/// Remote Control (as /remote-control in the CLI): continue this
+/// conversation from claude.ai or the Claude app. A phone: grey while off,
+/// blue while on, orange if it couldn't start.
+private struct RemoteControlMenu: View {
+    @ObservedObject var conversation: Conversation
+
+    var body: some View {
+        let state = conversation.remoteControl
+        ChoiceMenuButton(title: "Remote Control", width: 300) { choices } label: {
+            Image(systemName: "iphone.radiowaves.left.and.right")
+                .font(.system(size: 12))
+                .foregroundStyle(color(state))
+                .opacity(state == .connecting ? 0.6 : 1)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .fixedSize()
+        .help(help(state))
+    }
+
+    private var choices: [MenuChoice] {
+        let c = conversation
+        switch c.remoteControl {
+        case .off:
+            return [MenuChoice(id: "on", title: "Turn On", detail: "Continue this conversation from claude.ai or the Claude app") {
+                c.setRemoteControl(true)
+            }]
+        case .connecting:
+            return [MenuChoice(id: "state", title: "Connecting…", enabled: false),
+                    MenuChoice(id: "off", title: "Turn Off") { c.setRemoteControl(false) }]
+        case .on(let url):
+            var list = [MenuChoice(id: "state", title: "On: continue this conversation from claude.ai or the Claude app", enabled: false)]
+            if let url {
+                list.append(MenuChoice(id: "open", title: "Open in Browser") { NSWorkspace.shared.open(url) })
+                list.append(MenuChoice(id: "copy", title: "Copy Link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                })
+            }
+            list.append(.divider("d"))
+            list.append(MenuChoice(id: "off", title: "Turn Off") { c.setRemoteControl(false) })
+            return list
+        case .failed(let why):
+            return [MenuChoice(id: "state", title: "Couldn’t start: \(why)", enabled: false),
+                    MenuChoice(id: "retry", title: "Try Again") { c.setRemoteControl(true) }]
+        }
+    }
+
+    private func color(_ state: Conversation.RemoteControl) -> Color {
+        switch state {
+        case .on: Theme.accent
+        case .failed: Theme.attention
+        case .off, .connecting: Theme.secondary
+        }
+    }
+
+    private func help(_ state: Conversation.RemoteControl) -> String {
+        switch state {
+        case .off: "Remote Control: continue this conversation from claude.ai or the Claude app"
+        case .connecting: "Remote Control: connecting…"
+        case .on: "Remote Control is on: continue this conversation from claude.ai or the Claude app"
+        case .failed(let why): "Remote Control couldn’t start: \(why)"
+        }
+    }
+}
+
 /// The model menu, from Claude Code's own list (what /model offers).
 private struct ModelMenu: View {
     @ObservedObject var conversation: Conversation
 
     var body: some View {
-        Menu {
-            if conversation.models.isEmpty { Text("Starting Claude Code…") }
-            ForEach(conversation.models, id: \.value) { m in
-                Button {
+        ChoiceMenuButton(title: "Model", width: 300) {
+            if conversation.models.isEmpty { return [MenuChoice(id: "starting", title: "Starting Claude Code…", enabled: false)] }
+            return conversation.models.map { m in
+                MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
+                           checked: m.value == conversation.model || m.value == conversation.pickedModel) {
                     conversation.setModel(m.value)
-                } label: {
-                    if m.value == conversation.model || m.value == conversation.pickedModel {
-                        Label(m.name, systemImage: "checkmark")
-                    } else {
-                        Text(m.name)
-                    }
                 }
             }
         } label: {
@@ -364,13 +521,12 @@ private struct ModelMenu: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.horizontal, 8)
-        .frame(height: 28)
+        .help("Model")
     }
 }
 

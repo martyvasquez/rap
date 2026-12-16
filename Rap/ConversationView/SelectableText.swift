@@ -8,6 +8,9 @@ extension EnvironmentValues {
     @Entry var forkAction: ((ConversationItem) -> Void)? = nil
     /// The project's folder: relative file paths in replies are found from it.
     @Entry var fileRoot: String? = nil
+    /// The transcript a text view is in: a selection runs across the text
+    /// views of one transcript (see QuoteTextView).
+    @Entry var selectionGroup: ObjectIdentifier? = nil
 }
 
 /// Reply text in a real text view, so a selection can be read: Return (or
@@ -16,7 +19,11 @@ extension EnvironmentValues {
 /// can't say what's selected.
 struct SelectableText: View {
     let text: NSAttributedString
+    /// False for code and tables: one line per line, as wide as it is (in a
+    /// horizontal scroll view).
+    var wraps = true
     @Environment(\.quoteAction) private var quote
+    @Environment(\.selectionGroup) private var group
     /// Where the Quote pill sits: the selection's top centre.
     @State private var pill: CGPoint?
     @State private var handle = Handle()
@@ -24,7 +31,7 @@ struct SelectableText: View {
     final class Handle { weak var view: QuoteTextView? }
 
     var body: some View {
-        ReplyTextView(text: text, quote: quote, handle: handle) { point in
+        ReplyTextView(text: text, wraps: wraps, quote: quote, group: group, handle: handle) { point in
             if point != pill { pill = point }
         }
         .overlay(alignment: .topLeading) {
@@ -38,7 +45,9 @@ struct SelectableText: View {
 
 struct ReplyTextView: NSViewRepresentable {
     let text: NSAttributedString
+    var wraps = true
     let quote: (([String]) -> Void)?
+    var group: ObjectIdentifier? = nil
     let handle: SelectableText.Handle
     let onPill: (CGPoint?) -> Void
 
@@ -50,7 +59,7 @@ struct ReplyTextView: NSViewRepresentable {
         v.isRichText = true
         v.textContainerInset = .zero
         v.textContainer?.lineFragmentPadding = 0
-        v.textContainer?.widthTracksTextView = true
+        v.textContainer?.widthTracksTextView = wraps
         v.isVerticallyResizable = false
         v.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         v.delegate = v
@@ -68,6 +77,7 @@ struct ReplyTextView: NSViewRepresentable {
 
     private func update(_ v: QuoteTextView) {
         v.quote = quote
+        v.group = group
         v.onPill = onPill
         handle.view = v
     }
@@ -77,6 +87,12 @@ struct ReplyTextView: NSViewRepresentable {
         // No width offered (SwiftUI asking for an ideal size): the reply
         // column's, so heights are right from the first layout and the
         // transcript opens scrolled to its end.
+        if !wraps {
+            container.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            layout.ensureLayout(for: container)
+            let used = layout.usedRect(for: container)
+            return CGSize(width: ceil(used.width), height: ceil(used.height))
+        }
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? (Theme.column - 22)
         container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
@@ -125,12 +141,14 @@ final class QuoteTextView: NSTextView, NSTextViewDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window != nil { Self.all.add(self) }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = window == nil ? nil : NotificationCenter.default.addObserver(forName: Self.began, object: nil, queue: .main) { [weak self] n in
             let sender = (n.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let self, sender != ObjectIdentifier(self) else { return }
                 if self.selectedRange().length > 0 { self.setSelectedRange(NSRange(location: self.selectedRange().location, length: 0)) }
+                if Self.dragAnchor == nil { self.setGroupRange(nil) }
             }
         }
     }
@@ -140,21 +158,145 @@ final class QuoteTextView: NSTextView, NSTextViewDelegate {
         return super.becomeFirstResponder()
     }
 
-    private var selectedStrings: [String] {
+    /// This view's own part of the selection: its selected text, or its
+    /// part of a selection that started in another view.
+    private var ownStrings: [String] {
         guard let storage = textStorage else { return [] }
-        return selectedRanges.map(\.rangeValue)
+        let ranges = groupRange.map { [$0] } ?? selectedRanges.map(\.rangeValue)
+        return ranges
             .filter { $0.length > 0 && NSMaxRange($0) <= storage.length }
             .map { storage.attributedSubstring(from: $0).string }
+    }
+
+    /// What's selected: across the transcript's text views, top to bottom,
+    /// when the selection runs across them.
+    private var selectedStrings: [String] {
+        let views = peers
+        guard views.contains(where: { $0.groupRange != nil }) else { return ownStrings }
+        let joined = views.flatMap(\.ownStrings).joined(separator: "\n\n")
+        return joined.isEmpty ? [] : [joined]
     }
 
     @objc func quoteSelection(_ sender: Any?) {
         let texts = selectedStrings
         guard let quote, !texts.isEmpty else { return }
         quote(texts)
-        setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        clearSelection()
+        for v in peers where v !== self { v.clearSelection() }
+    }
+
+    // MARK: Selecting across the transcript
+
+    /// The transcript this view is in (a conversation's).
+    var group: ObjectIdentifier?
+    /// Its part of a selection that started in another of the transcript's
+    /// text views, shown in the selection's colour.
+    private var groupRange: NSRange?
+
+    private static let all = NSHashTable<QuoteTextView>.weakObjects()
+    /// While a drag is selecting: the view it started in, and where.
+    private static weak var dragAnchor: QuoteTextView?
+    private static var anchorIndex = 0
+    private static let highlight = NSColor(hex: 0x0A84FF, alpha: 0.35)
+
+    /// The text views of this view's transcript that are showing, top to bottom.
+    private var peers: [QuoteTextView] {
+        guard let group, let window else { return [self] }
+        let views: [QuoteTextView] = Self.all.allObjects.filter { v in
+            v.group == group && v.window === window && !v.isHiddenOrHasHiddenAncestor
+        }
+        let framed: [(view: QuoteTextView, frame: NSRect)] = views.map { ($0, $0.convert($0.bounds, to: nil)) }
+        // Top to bottom (the window's y goes up), then left to right.
+        let sorted = framed.sorted { (a: (view: QuoteTextView, frame: NSRect), b: (view: QuoteTextView, frame: NSRect)) -> Bool in
+            if abs(a.frame.maxY - b.frame.maxY) > 0.5 { return a.frame.maxY > b.frame.maxY }
+            return a.frame.minX < b.frame.minX
+        }
+        return sorted.map(\.view)
+    }
+
+    private func clearSelection() {
+        if selectedRange().length > 0 { setSelectedRange(NSRange(location: selectedRange().location, length: 0)) }
+        setGroupRange(nil)
+    }
+
+    private func setGroupRange(_ range: NSRange?) {
+        let length = textStorage?.length ?? 0
+        let r = range.map { NSIntersectionRange($0, NSRange(location: 0, length: length)) }.flatMap { $0.length > 0 ? $0 : nil }
+        guard r != groupRange else { return }
+        if let old = groupRange {
+            layoutManager?.removeTemporaryAttribute(.backgroundColor,
+                                                   forCharacterRange: NSIntersectionRange(old, NSRange(location: 0, length: length)))
+        }
+        groupRange = r
+        if let r { layoutManager?.addTemporaryAttribute(.backgroundColor, value: Self.highlight, forCharacterRange: r) }
+    }
+
+    /// The character at a point in the window: the start if it's above this
+    /// view, the end if it's below.
+    private func characterIndex(at p: NSPoint) -> Int {
+        let frame = convert(bounds, to: nil)
+        if p.y > frame.maxY { return 0 }
+        if p.y < frame.minY { return textStorage?.length ?? 0 }
+        return characterIndexForInsertion(at: convert(p, from: nil))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // A new selection: nothing stays selected in the other views.
+        for v in peers where v !== self { v.clearSelection() }
+        setGroupRange(nil)
+        Self.dragAnchor = self
+        Self.anchorIndex = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        // Tracks the drag until the mouse goes up; setSelectedRanges below
+        // carries the selection on into the views the drag reaches.
+        super.mouseDown(with: event)
+        Self.dragAnchor = nil
+    }
+
+    /// While a drag that started here is outside this view: this view's
+    /// part of the selection (from where it started to its end, or from its
+    /// start), after selecting the views between in full and the one under
+    /// the mouse up to it. Nil while the drag is in this view.
+    private func extendSelection(to p: NSPoint) -> NSRange? {
+        let views = peers
+        guard let a = views.firstIndex(where: { $0 === self }) else { return nil }
+        // The view under the mouse, or the last one above it.
+        let t = views.lastIndex { $0.convert($0.bounds, to: nil).maxY >= p.y } ?? 0
+        for (i, v) in views.enumerated() where v !== self {
+            guard t != a, i >= min(a, t), i <= max(a, t) else { v.setGroupRange(nil); continue }
+            let length = v.textStorage?.length ?? 0
+            if i == t {
+                let c = v.characterIndex(at: p)
+                v.setGroupRange(t > a ? NSRange(location: 0, length: c) : NSRange(location: c, length: length - c))
+            } else {
+                v.setGroupRange(NSRange(location: 0, length: length))
+            }
+        }
+        guard t != a else { return nil }
+        let length = textStorage?.length ?? 0
+        let c = min(Self.anchorIndex, length)
+        return t > a ? NSRange(location: c, length: length - c) : NSRange(location: 0, length: c)
+    }
+
+    override func copy(_ sender: Any?) {
+        guard peers.contains(where: { $0.groupRange != nil }) else { return super.copy(sender) }
+        let text = selectedStrings.joined(separator: "\n\n")
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copy(_:)), peers.contains(where: { $0.groupRange != nil }) { return true }
+        return super.validateUserInterfaceItem(item)
     }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        var ranges = ranges
+        if Self.dragAnchor === self, let event = NSApp.currentEvent, event.window === window,
+           event.type == .leftMouseDragged || event.type == .leftMouseUp,
+           let own = extendSelection(to: event.locationInWindow) {
+            ranges = [NSValue(range: own)]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         let point = pillPoint()
         // Not during SwiftUI's update.
@@ -222,6 +364,17 @@ final class QuoteTextView: NSTextView, NSTextViewDelegate {
 }
 
 extension Markdown {
+    /// Text as it is (code, a table): SF Mono in the reply colour, 4 between lines.
+    static func nsPlain(_ text: String, size: CGFloat) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = 4
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular),
+            .foregroundColor: NSColor(hex: 0xDFE0E0),
+            .paragraphStyle: para,
+        ])
+    }
+
     /// Inline Markdown as AppKit text, in the design's colours: 13/22 SF
     /// Mono, bold in white, code in light blue, links in the link blue.
     static func nsInline(_ text: String, color: NSColor = NSColor(hex: 0xDFE0E0), bold: Bool = false,

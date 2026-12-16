@@ -94,7 +94,9 @@ final class ClaudeCodeSession: AgentSession {
     func start() async throws -> AgentInfo {
         try transport.start()
         isRunning = true
-        let r = try await request(["subtype": "initialize", "promptSuggestions": false], timeout: 60)
+        // Prompt suggestions on: after a turn, Claude Code guesses the next
+        // prompt (a `prompt_suggestion` message), shown in the empty composer.
+        let r = try await request(["subtype": "initialize", "promptSuggestions": true], timeout: 60)
         // Prompts waiting from before (a resumed session): redeliver them.
         for pending in r["pending_permission_requests"] as? [JSONObject] ?? [] {
             handleRequest(pending)
@@ -109,7 +111,9 @@ final class ClaudeCodeSession: AgentSession {
                 guard let name = c["name"] as? String else { return nil }
                 return .init(name: name, detail: c["description"] as? String ?? "", argumentHint: c["argumentHint"] as? String ?? "")
             },
-            permissionMode: r["current_permission_mode"] as? String)
+            permissionMode: r["current_permission_mode"] as? String,
+            remoteControlAvailable: r["remote_control_available"] as? Bool != false,
+            remoteControlAutoEnable: r["remote_control_auto_enable"] as? Bool == true)
     }
 
     func send(text: String, images: [AgentImage], uuid: String) {
@@ -144,6 +148,14 @@ final class ClaudeCodeSession: AgentSession {
 
     func contextUsage() async throws -> JSONObject {
         try await request(["subtype": "get_context_usage", "detail": "summary"])
+    }
+
+    func setRemoteControl(_ enabled: Bool, name: String?) async throws -> URL? {
+        var body: JSONObject = ["subtype": "remote_control", "enabled": enabled]
+        if enabled, let name, !name.isEmpty { body["name"] = name }
+        // Connecting to claude.ai can take a while.
+        let r = try await request(body, timeout: 60)
+        return (r["session_url"] as? String).flatMap(URL.init(string:))
     }
 
     func stop() async {

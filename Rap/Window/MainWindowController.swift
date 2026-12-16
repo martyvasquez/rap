@@ -372,6 +372,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Git
 
     func toggleGit() {
+        // A click on the Git button while it's open: the click itself closed it.
+        if FloatingPanel.shared.justClosed(by: "git") { return }
         if state.gitOpen { FloatingPanel.shared.close() } else { openGit() }
     }
 
@@ -385,7 +387,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }, close: { FloatingPanel.shared.close() })
         let width: CGFloat = 360
         FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: window.frame.width - width - 12, y: Theme.titleBarHeight - 2),
-                                  width: width, style: .field) { [weak self] in
+                                  width: width, style: .field, owner: "git") { [weak self] in
             self?.state.gitOpen = false
             self?.refresh()
         }
@@ -410,6 +412,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Switcher
 
     func toggleSwitcher() {
+        // A click on the project pill while it's open: the click itself closed it.
+        if FloatingPanel.shared.justClosed(by: "switcher") { return }
         if state.switcherOpen { FloatingPanel.shared.close() } else { openSwitcher() }
     }
 
@@ -419,7 +423,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         state.switcherOpen = true
         let view = ProjectSwitcher(store: store, state: state, actions: switcherActions)
         FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: state.leadingInset - 4, y: Theme.titleBarHeight - 2),
-                                  width: 240, style: .field) { [weak self] in
+                                  width: 240, style: .field, owner: "switcher") { [weak self] in
             self?.state.switcherOpen = false
             self?.refresh()
         }

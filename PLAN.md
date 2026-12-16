@@ -403,6 +403,23 @@ events) so a second agent can be added later without touching the views.
    - **Show in Finder** in the project dropdown's right-click menu.
    - **Open in the default app and Show in Finder** on a diff tab's bar and
      a changed file's right-click menu in the Git popover.
+   - **Remote Control** (as /remote-control in the CLI): a phone in the
+     composer's row, grey off, blue on, orange if it couldn't start. Its
+     menu turns it on or off, and opens or copies the session's claude.ai
+     link. The `remote_control` control request; `initialize` says whether
+     it's available (hidden if not) and whether the user's settings start
+     it with every session. Turning it on in a restored tab starts Claude
+     Code. The tab's choice outlasts Claude Code restarting, not
+     relaunching Rap. A prompt sent from the phone already shows, and its
+     turn as working (MessageReader). 7 tests on a scripted transport; not
+     yet tried against claude.ai by hand.
+   - **Prompt suggestions**, as in Toasty: `initialize` asks for them
+     (`promptSuggestions: true`); Claude Code's `prompt_suggestion` after a
+     turn shows ghosted in the empty composer, in place of the placeholder,
+     with "⇥ tab"; Tab fills the composer with it. Not with quotes waiting
+     or a request showing; cleared when a prompt is sent, a turn starts
+     (Remote Control's too) or Claude Code stops; a late one is dropped
+     while a prompt waits. 4 tests on a scripted transport.
 
 ## Panes (merged 2026-12-16)
 

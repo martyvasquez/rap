@@ -56,6 +56,29 @@ final class Conversation: ObservableObject, Identifiable {
     /// How full the context window is, 0–100.
     @Published internal(set) var contextPercent: Double?
     @Published internal(set) var turnStarted: Date?
+    /// Claude Code's guess at the next prompt (its prompt suggestions), shown
+    /// in the empty composer in place of the placeholder; Tab takes it.
+    @Published internal(set) var suggestion: String?
+
+    /// Remote Control (as /remote-control in the CLI): continue this
+    /// conversation from claude.ai or the Claude app.
+    enum RemoteControl: Equatable {
+        case off
+        case connecting
+        /// The session's link on claude.ai.
+        case on(URL?)
+        case failed(String)
+    }
+
+    @Published internal(set) var remoteControl: RemoteControl = .off
+    /// False when Claude Code says Remote Control can't work here (an
+    /// organization's policy, a login that isn't a claude.ai account).
+    @Published internal(set) var remoteControlAvailable = true
+    /// What was last chosen in this tab: it outlasts Claude Code restarting.
+    /// Until then the user's Claude Code settings decide, as in the CLI.
+    internal var remoteControlChoice: Bool?
+    private var remoteControlAutoEnable = false
+    private var remoteControlWanted: Bool { remoteControlChoice ?? remoteControlAutoEnable }
 
     // The composer
     @Published var draft = ""
@@ -205,6 +228,7 @@ final class Conversation: ObservableObject, Identifiable {
     func focusComposer() { composerFocus += 1 }
 
     func post(_ text: String, images: [NSImage] = []) {
+        suggestion = nil
         let item = ConversationItem(kind: .user, text: text)
         item.images = images
         items.append(item)
@@ -229,7 +253,15 @@ final class Conversation: ObservableObject, Identifiable {
         }
     }
 
+    /// The suggestion into the empty composer, to edit or send.
+    func acceptSuggestion() {
+        guard let s = suggestion, draft.isEmpty else { return }
+        draft = s
+        suggestion = nil
+    }
+
     internal func beginTurn(prompt: String?) {
+        suggestion = nil
         interrupted = false
         turnStarted = Date()
         turnPrompt = prompt
@@ -320,6 +352,41 @@ final class Conversation: ObservableObject, Identifiable {
         setPermissionMode(modes[(i + 1) % modes.count])
     }
 
+    /// Turns Remote Control on or off. Off with no agent running, turning it
+    /// on starts the agent (a restored tab's starts on its first prompt).
+    func setRemoteControl(_ enabled: Bool) {
+        remoteControlChoice = enabled
+        guard let session, isReady else {
+            remoteControl = enabled ? .connecting : .off
+            if enabled { startIfNeeded() }  // applied once it's ready (launch)
+            return
+        }
+        applyRemoteControl(enabled, session: session)
+    }
+
+    private func applyRemoteControl(_ enabled: Bool, session: AgentSession) {
+        let previous = remoteControl
+        remoteControl = enabled ? .connecting : .off
+        Task { [weak self] in
+            do {
+                let url = try await session.setRemoteControl(enabled, name: self?.title)
+                // Only if it's still what's wanted (not switched back meanwhile).
+                guard let self, self.session === session, self.remoteControlWanted == enabled else { return }
+                self.remoteControl = enabled ? .on(url) : .off
+            } catch {
+                guard let self, self.session === session, self.remoteControlWanted == enabled else { return }
+                let why = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                if enabled {
+                    self.remoteControl = .failed(why)
+                } else {
+                    // Still on: say so, and why it couldn't be turned off.
+                    self.remoteControl = previous
+                    self.append(.error, "Couldn’t turn off Remote Control: \(why)")
+                }
+            }
+        }
+    }
+
     func stopTask(_ id: String) {
         guard let session else { return }
         Task { try? await session.stopTask(id) }
@@ -358,6 +425,13 @@ final class Conversation: ObservableObject, Identifiable {
                 }
             }
             launching = false
+            remoteControlAvailable = info.remoteControlAvailable
+            remoteControlAutoEnable = info.remoteControlAutoEnable
+            if remoteControlAvailable, remoteControlWanted {
+                applyRemoteControl(true, session: session)
+            } else {
+                remoteControl = .off
+            }
             let waiting = pendingPrompts
             pendingPrompts = []
             for p in waiting { session.send(text: p.text, images: p.images, uuid: p.uuid) }
@@ -366,6 +440,7 @@ final class Conversation: ObservableObject, Identifiable {
             sendPendingName()
         } catch {
             launching = false
+            remoteControl = .off
             let stillRunning = session
             session = nil
             if let stillRunning { await stillRunning.stop() }
@@ -415,6 +490,10 @@ final class Conversation: ObservableObject, Identifiable {
     private func agentExited(error: String?) {
         session = nil
         launching = false
+        // Its Remote Control session ended with it; the next start turns it
+        // on again if it was on (remoteControlChoice).
+        remoteControl = .off
+        suggestion = nil
         requests.removeAll()
         backgroundTasks = []
         let wasWorking = phase == .working

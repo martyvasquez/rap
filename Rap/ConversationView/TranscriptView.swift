@@ -76,25 +76,29 @@ private struct PromptRow: View {
     var body: some View {
         let parts = QuoteFormat.split(item.text)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            // Top-aligned: a text view has no baseline for SwiftUI to match.
+            HStack(alignment: .top, spacing: 10) {
                 Text("❯").foregroundStyle(item.queued ? Theme.faint : Theme.accent)
                 VStack(alignment: .leading, spacing: 8) {
                     if !parts.quotes.isEmpty {
                         SentQuotes(quotes: parts.quotes, messageID: item.id, conversation: conversation)
                     }
                     if !parts.text.isEmpty {
-                        Text(parts.text).foregroundStyle(item.queued ? Theme.secondary : .white).lineSpacing(Theme.contentLineSpacing)
+                        // A text view, so a selection can run on into the replies.
+                        SelectableText(text: Self.prompt(parts.text, queued: item.queued))
                     }
                 }
                 Spacer(minLength: 0)
                 if item.queued { Text("queued").font(Theme.contentSmall).foregroundStyle(Theme.faint) }
-                else if hovering { CopyButton(text: item.text, help: "Copy Message") }
             }
+            // Room for Copy, always, so the row keeps its size on hover.
+            .padding(.trailing, item.queued ? 0 : 26)
             if !item.images.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(item.images.enumerated()), id: \.offset) { _, image in
                         Image(nsImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .imagePreview(image)
                     }
                 }
                 .padding(.leading, 20)
@@ -102,6 +106,12 @@ private struct PromptRow: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Over the row, not in it: showing it on hover moves nothing.
+        .overlay(alignment: .topTrailing) {
+            if hovering && !item.queued {
+                CopyButton(text: item.text, help: "Copy Message").padding(.top, 5).padding(.trailing, 8)
+            }
+        }
         .background(item.queued ? .clear : Theme.promptFill, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             if item.queued {
@@ -109,6 +119,17 @@ private struct PromptRow: View {
             }
         }
         .onHover { hovering = $0 }
+    }
+
+    /// The prompt as typed (no Markdown): 13/22 SF Mono, white (grey while queued).
+    static func prompt(_ text: String, queued: Bool) -> NSAttributedString {
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = Theme.contentLineSpacing
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+            .foregroundColor: queued ? NSColor.white.withAlphaComponent(0.55) : NSColor.white,
+            .paragraphStyle: para,
+        ])
     }
 }
 

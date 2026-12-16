@@ -49,6 +49,29 @@ import Testing
         #expect(info.permissionMode == "default")
     }
 
+    @Test func remoteControlFlagsComeFromInitialize() async throws {
+        var info = try await session.start()
+        #expect(info.remoteControlAvailable && !info.remoteControlAutoEnable)
+        transport.answers["initialize"]?["remote_control_available"] = false
+        transport.answers["initialize"]?["remote_control_auto_enable"] = true
+        info = try await ClaudeCodeSession(transport: transport).start()
+        #expect(!info.remoteControlAvailable && info.remoteControlAutoEnable)
+    }
+
+    @Test func remoteControlIsAControlRequestAnsweredWithTheSessionLink() async throws {
+        transport.answers["remote_control"] = ["session_url": "https://claude.ai/code/session_1", "connect_url": "https://claude.ai/x"]
+        _ = try await session.start()
+        let url = try await session.setRemoteControl(true, name: "Port to phone")
+        #expect(url?.absoluteString == "https://claude.ai/code/session_1")
+        let sent = try #require(transport.written.last?["request"] as? JSONObject)
+        #expect(sent["subtype"] as? String == "remote_control")
+        #expect(sent["enabled"] as? Bool == true)
+        #expect(sent["name"] as? String == "Port to phone")
+        _ = try await session.setRemoteControl(false, name: "Port to phone")
+        let off = try #require(transport.written.last?["request"] as? JSONObject)
+        #expect(off["enabled"] as? Bool == false && off["name"] == nil)
+    }
+
     @Test func pendingPromptsInTheInitializeAnswerAreRedelivered() async throws {
         transport.answers["initialize"]?["pending_permission_requests"] = [canUseTool("cli-7")]
         _ = try await session.start()

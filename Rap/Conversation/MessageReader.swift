@@ -48,6 +48,13 @@ extension Conversation {
             guard live, let id = m["command_uuid"] as? String, m["state"] as? String != "queued" else { return }
             tookUp(id)
 
+        case "prompt_suggestion":
+            // A guess at the next prompt, at the end of a turn (shown once
+            // it's idle). Not if a prompt is already on its way.
+            guard live, waitingPrompts.isEmpty, pendingPrompts.isEmpty, let text = m["suggestion"] as? String else { return }
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            suggestion = t.isEmpty ? nil : t
+
         case "tool_progress":
             if let id = m["tool_use_id"] as? String { tools[id]?.elapsed = m["elapsed_time_seconds"] as? Double }
 

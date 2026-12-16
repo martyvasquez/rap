@@ -49,6 +49,120 @@ import Testing
         #expect(conversation.models.map(\.value) == ["opus", "haiku"])
     }
 
+    // MARK: Prompt suggestions
+
+    private func suggest(_ text: String) {
+        transport.feed(["type": "prompt_suggestion", "suggestion": text, "uuid": "s-1", "session_id": "sess-1"])
+    }
+
+    @Test func aSuggestionAfterATurnFillsTheComposerOnTab() async throws {
+        conversation.post("hi")
+        await settle()
+        echo()
+        reply("Hello there")
+        result()
+        suggest("  Run the tests  ")
+        await settle()
+        #expect(conversation.phase == .idle)
+        #expect(conversation.suggestion == "Run the tests")
+        conversation.acceptSuggestion()
+        #expect(conversation.draft == "Run the tests")
+        #expect(conversation.suggestion == nil)
+    }
+
+    @Test func aSuggestionDoesntReplaceWhatsTyped() async throws {
+        conversation.post("hi")
+        await settle()
+        echo()
+        reply("Hello there")
+        result()
+        suggest("Run the tests")
+        await settle()
+        conversation.draft = "Something else"
+        conversation.acceptSuggestion()
+        #expect(conversation.draft == "Something else")
+    }
+
+    @Test func sendingClearsTheSuggestion() async throws {
+        conversation.post("hi")
+        await settle()
+        echo()
+        reply("Hello there")
+        result()
+        suggest("Run the tests")
+        await settle()
+        conversation.post("Do something else")
+        #expect(conversation.suggestion == nil)
+        // A late guess about the turn before isn't shown while the new prompt waits.
+        suggest("Run the tests")
+        await settle()
+        #expect(conversation.suggestion == nil)
+    }
+
+    @Test func promptSuggestionsAreAskedFor() async throws {
+        conversation.startIfNeeded()
+        await settle()
+        let initialize = transport.written.compactMap { $0["request"] as? JSONObject }.first { $0["subtype"] as? String == "initialize" }
+        #expect(initialize?["promptSuggestions"] as? Bool == true)
+    }
+
+    // MARK: Remote Control
+
+    private var remoteControlRequests: [JSONObject] {
+        transport.written.compactMap { $0["request"] as? JSONObject }.filter { $0["subtype"] as? String == "remote_control" }
+    }
+
+    @Test func remoteControlTurnsOnAndOff() async throws {
+        transport.answers["remote_control"] = ["session_url": "https://claude.ai/code/s1"]
+        conversation.startIfNeeded()
+        await settle()
+        #expect(conversation.remoteControl == .off && remoteControlRequests.isEmpty)
+        conversation.setRemoteControl(true)
+        #expect(conversation.remoteControl == .connecting)
+        await settle()
+        #expect(conversation.remoteControl == .on(URL(string: "https://claude.ai/code/s1")))
+        conversation.setRemoteControl(false)
+        await settle()
+        #expect(conversation.remoteControl == .off)
+        #expect(remoteControlRequests.map { $0["enabled"] as? Bool } == [true, false])
+    }
+
+    @Test func remoteControlStartsWithTheSessionWhenSettingsSaySo() async throws {
+        transport.answers["initialize"]?["remote_control_auto_enable"] = true
+        transport.answers["remote_control"] = ["session_url": "https://claude.ai/code/s1"]
+        conversation.startIfNeeded()
+        await settle()
+        #expect(remoteControlRequests.count == 1)
+        #expect(conversation.remoteControl == .on(URL(string: "https://claude.ai/code/s1")))
+    }
+
+    @Test func remoteControlTurnedOnBeforeStartingStartsTheAgent() async throws {
+        transport.answers["remote_control"] = ["session_url": "https://claude.ai/code/s1"]
+        conversation.setRemoteControl(true)
+        #expect(conversation.remoteControl == .connecting)
+        await settle()
+        #expect(subtypes().first == "initialize")
+        #expect(conversation.remoteControl == .on(URL(string: "https://claude.ai/code/s1")))
+    }
+
+    @Test func remoteControlThatCantStartSaysWhy() async throws {
+        transport.refusals["remote_control"] = "Remote Control requires a claude.ai subscription"
+        conversation.startIfNeeded()
+        await settle()
+        conversation.setRemoteControl(true)
+        await settle()
+        #expect(conversation.remoteControl == .failed("Remote Control requires a claude.ai subscription"))
+    }
+
+    @Test func remoteControlIsHiddenWhereItCantWork() async throws {
+        transport.answers["initialize"]?["remote_control_available"] = false
+        transport.answers["initialize"]?["remote_control_auto_enable"] = true
+        conversation.startIfNeeded()
+        await settle()
+        #expect(!conversation.remoteControlAvailable)
+        #expect(remoteControlRequests.isEmpty && conversation.remoteControl == .off)
+    }
+
     @Test func aWholeTurn() async throws {
         conversation.post("hi")
         await settle()
