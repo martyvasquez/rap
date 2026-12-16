@@ -57,19 +57,73 @@ final class TabPanesView: NSView {
             box.isHidden = zoomed != nil && zoomed != id
         }
         // Floating cards above the split, back to front, then the capsules.
+        let minimized = Set(floats.filter(\.minimized).map(\.pane))
+        var shrinking: [(UUID, NSImage, CGRect)] = []
         for f in floats {
             let box = make(f.pane)
             boxes[f.pane] = box
             box.isFloating = true
             box.isActive = f.pane == active
+            // Just minimised: a picture of it, before it's hidden, to shrink away.
+            if f.minimized, !wasMinimized.contains(f.pane), !box.isHidden, box.window != nil,
+               let image = box.snapshot() {
+                shrinking.append((f.pane, image, box.frame))
+            }
             box.isHidden = f.minimized
             box.onResize = { [weak self] delta, done in self?.resizeFloat(f.pane, by: delta, done: done) }
             addSubview(box, positioned: .above, relativeTo: nil)
         }
         if taskbar.superview !== self { addSubview(taskbar) } else { addSubview(taskbar, positioned: .above, relativeTo: nil) }
         self.taskbar = taskbar
-        taskbar.isHidden = !floats.contains(where: \.minimized)
+        taskbar.isHidden = minimized.isEmpty
+        let growing = wasMinimized.subtracting(minimized).filter { id in floats.contains { $0.pane == id } }
+        wasMinimized = minimized
         needsLayout = true
+        // Animate after layout, when the capsules and frames are where they'll be.
+        guard !shrinking.isEmpty || !growing.isEmpty else { return }
+        layoutSubtreeIfNeeded()
+        for (_, image, from) in shrinking { fly(image, from: from, to: capsuleRect, appearing: false) }
+        for id in growing {
+            guard let box = boxes[id], let image = box.snapshot() else { continue }
+            box.alphaValue = 0
+            fly(image, from: capsuleRect, to: box.frame, appearing: true) { box.alphaValue = 1 }
+        }
+    }
+
+    /// Floating panes minimised as of the last update.
+    private var wasMinimized: Set<UUID> = []
+
+    /// Where minimised panes go: the capsules in the bottom-right corner.
+    private var capsuleRect: CGRect {
+        if let taskbar, !taskbar.isHidden, taskbar.frame.width > 0 { return taskbar.frame }
+        return CGRect(x: bounds.maxX - 232, y: bounds.maxY - 56, width: 220, height: 44)
+    }
+
+    /// A pane's picture moving (and fading) between its card and the corner,
+    /// so you can see where a minimised pane went and where it came from.
+    private func fly(_ image: NSImage, from: CGRect, to: CGRect, appearing: Bool, done: @escaping () -> Void = {}) {
+        let ghost = NSImageView(frame: from)
+        ghost.image = image
+        ghost.imageScaling = .scaleAxesIndependently
+        ghost.wantsLayer = true
+        ghost.layer?.cornerRadius = Theme.panelRadius
+        ghost.layer?.masksToBounds = true
+        ghost.alphaValue = appearing ? 0.2 : 1
+        addSubview(ghost, positioned: .above, relativeTo: nil)
+        // AppKit calls back on the main thread.
+        nonisolated(unsafe) let finish = done
+        nonisolated(unsafe) let view = ghost
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.28
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ghost.animator().frame = to
+            ghost.animator().alphaValue = appearing ? 1 : 0.15
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                view.removeFromSuperview()
+                finish()
+            }
+        }
     }
 
     override func layout() {
@@ -206,6 +260,8 @@ final class PaneBox: NSView {
     private let grip = ResizeGrip()
     private(set) var body: NSView?
     static let headerHeight: CGFloat = 36
+    /// Where the content starts: a little room under the header (as Rex).
+    static let bodyTop: CGFloat = 42
     var onResize: ((CGSize, Bool) -> Void)? {
         didSet { grip.onDrag = onResize }
     }
@@ -241,6 +297,18 @@ final class PaneBox: NSView {
         grip.isHidden = !isFloating
     }
 
+    /// A picture of the pane as drawn now (for the minimise animation).
+    func snapshot() -> NSImage? {
+        let wasHidden = isHidden
+        isHidden = false
+        defer { isHidden = wasHidden }
+        guard bounds.width > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep)
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
+
     /// Shows `view` under the header (no-op if it already does).
     func setBody(_ view: NSView) {
         guard body !== view else { return }
@@ -254,7 +322,7 @@ final class PaneBox: NSView {
         super.layout()
         clip.frame = bounds
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
-        body?.frame = NSRect(x: 0, y: Self.headerHeight, width: bounds.width, height: max(0, bounds.height - Self.headerHeight))
+        body?.frame = NSRect(x: 0, y: Self.bodyTop, width: bounds.width, height: max(0, bounds.height - Self.bodyTop))
         grip.frame = NSRect(x: bounds.maxX - 16, y: bounds.maxY - 16, width: 16, height: 16)
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Theme.panelRadius, cornerHeight: Theme.panelRadius, transform: nil)
     }
