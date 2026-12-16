@@ -482,8 +482,10 @@ output aren't shown, and transcripts skip them). Names are saved.
 
 ## App icon
 
-`Rap/Resources/Assets.xcassets/AppIcon.appiconset`: the four-point star
-on a violet-to-blue gradient, every macOS size made from the 1024 px original.
+`Rap/Resources/Assets.xcassets/AppIcon.appiconset`: a white `>_` prompt on
+a violet, pink and blue gradient, every macOS size made from the 1024 px
+original. (It replaced the first icon, a four-point star, which was too close
+to Gemini's.)
 
 ## Testing
 
