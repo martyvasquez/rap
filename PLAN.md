@@ -303,6 +303,26 @@ events) so a second agent can be added later without touching the views.
    (skills, commands, hook output, paths) stripped, and `ReplayTests`
    replays it on every run. Re-record after a Claude Code update.
 
+   **Step 3, the views: built** (`Claudia/ConversationView/`). The
+   transcript per Mono (prompt rows, tool steps collapsed to one line that
+   opens, replies with the design's Markdown, time under each turn), the
+   request card per MonoPermission and MonoQuestion (and plan approval in
+   the same frame), the composer with mode and model menus, attach, paste
+   and drop for images, stop. Tabs: a new tab starts a conversation on ⏎
+   (t for a terminal); conversation tabs save their session id and resume
+   with their history; quitting stops every `claude` at once. Seen working
+   in the app against the real `claude`: a permission prompt, an edit, the
+   reply, quit, relaunch, resume. Decisions:
+   - **Composer hints** say what works: `⏎ send ⌥⏎ new line ⇧⇥ mode`. The
+     canvas's `/ commands @ files` waits for autocomplete, not built yet.
+   - **The mode** shows as a word left of the model menu, coloured by mode.
+   - **Tab labels:** orange while Claude waits on you, brighter while it
+     works; no dots.
+   - **The agent starts when a conversation tab is shown**, so the model
+     menu has Claude Code's list before the first prompt.
+   - Not yet tried by hand: the question and plan cards, images in the app,
+     the keyboard on the cards.
+
    No fork yet, but keep
    room for it: keep each transcript entry's uuid on its item, and leave a
    place in the item menu where "Fork from here" will go.

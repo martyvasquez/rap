@@ -23,6 +23,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.string(forKey: "ClaudiaDebugOpen") == "switcher" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
         }
+        // -ClaudiaDebugPrompt "…" [-ClaudiaDebugMode default]: a new conversation
+        // in the front window's project, sent that prompt.
+        if let prompt = UserDefaults.standard.string(forKey: "ClaudiaDebugPrompt") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let project = self.current?.state.project else { return }
+                let tab = project.addTab()
+                project.openConversation(in: tab)
+                if let mode = UserDefaults.standard.string(forKey: "ClaudiaDebugMode") {
+                    tab.conversation?.setPermissionMode(mode)
+                }
+                tab.conversation?.post(prompt)
+            }
+        }
         #endif
     }
 
@@ -32,7 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if store.anyRunningProcess {
+        if store.projects.contains(where: \.hasWorkingConversation) {
+            let alert = NSAlert()
+            alert.messageText = "Quit Claudia?"
+            alert.informativeText = "Claude is still working in some conversations. Quitting stops it; conversations resume when you reopen them."
+            alert.addButton(withTitle: "Quit")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+        } else if store.anyRunningProcess {
             let alert = NSAlert()
             alert.messageText = "Quit Claudia?"
             alert.informativeText = "Programs are still running in some terminal tabs. Quitting stops them."
@@ -51,7 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         store.save()
-        for p in store.projects { p.terminateAll() }
+        // Claude Code first, all at once (close input, then signals), so
+        // quitting waits at most a few seconds however many tabs there are.
+        let sessions = store.projects.flatMap(\.tabs).compactMap { $0.conversation?.claudeCodeSession }
+        ClaudeCodeSession.stopAll(sessions)
+        for p in store.projects { p.tabs.forEach { $0.terminal?.terminate() } }
     }
 
     // MARK: Windows

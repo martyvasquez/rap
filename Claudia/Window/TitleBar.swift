@@ -118,6 +118,8 @@ private struct TabButton: View {
                 Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
             case .terminal(let session):
                 TerminalTabLabel(session: session, selected: selected)
+            case .conversation(let conversation):
+                ConversationTabLabel(conversation: conversation, selected: selected)
             }
         }
         .lineLimit(1)
@@ -146,6 +148,21 @@ private struct TabButton: View {
             Button("Close Tab", action: close)
             Button("Close Other Tabs", action: closeOthers)
         }
+    }
+}
+
+/// A conversation tab: its name in SF Pro 13. Orange while Claude waits on
+/// you; brighter while it works (no dots on tabs, as in the design).
+private struct ConversationTabLabel: View {
+    @ObservedObject var conversation: Conversation
+    let selected: Bool
+
+    var body: some View {
+        Text(conversation.displayTitle)
+            .font(Theme.control)
+            .foregroundStyle(conversation.needsInput ? Theme.attention
+                             : selected || conversation.phase == .working ? Theme.text : Theme.secondary)
+            .help(conversation.needsInput ? "Waiting for you" : conversation.phase == .working ? "Working" : conversation.displayTitle)
     }
 }
 

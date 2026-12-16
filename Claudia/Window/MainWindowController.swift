@@ -116,13 +116,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let project, let tab = project.selectedTab {
             switch tab.content {
             case .new:
-                view = hosted[tab.id] ?? NSHostingView(rootView: NewTabView(projectName: project.name) { [weak self, weak tab] in
-                    guard let self, let tab else { return }
-                    self.state.project?.openTerminal(in: tab)
-                })
+                view = hosted[tab.id] ?? NSHostingView(rootView: NewTabView(
+                    projectName: project.name,
+                    openConversation: { [weak self, weak tab] in
+                        guard let self, let tab else { return }
+                        self.state.project?.openConversation(in: tab)
+                    },
+                    openTerminal: { [weak self, weak tab] in
+                        guard let self, let tab else { return }
+                        self.state.project?.openTerminal(in: tab)
+                    }))
                 hosted[tab.id] = view
                 focus = view
+            case .conversation(let conversation):
+                // A tab that was a new tab before keeps its id: replace its view.
+                if let existing = hosted[tab.id] as? NSHostingView<ConversationView> {
+                    view = existing
+                } else {
+                    view = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name))
+                    hosted[tab.id] = view
+                }
+                focus = view
             case .terminal(let session):
+                hosted[tab.id] = nil
                 view = session.view
                 focus = session.terminalView
             }
@@ -149,6 +165,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         switch tab.content {
         case .new: "New Tab"
         case .terminal(let s): s.program ?? s.displayTitle
+        case .conversation(let c): c.displayTitle
         }
     }
 
@@ -179,6 +196,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func close(_ tab: Tab) {
         guard let project = state.project else { return }
         if case .new = tab.content, project.tabs.count == 1 { NSSound.beep(); return }
+        if let c = tab.conversation, c.phase == .working, let window {
+            let alert = NSAlert()
+            alert.messageText = "Close this conversation?"
+            alert.informativeText = "Claude is still working in it. Closing stops it; the conversation is saved and can be resumed."
+            alert.addButton(withTitle: "Close")
+            alert.addButton(withTitle: "Cancel")
+            alert.beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn { project.close(tab) }
+            }
+            return
+        }
         if let session = tab.terminal, session.hasRunningProcess, let window {
             let alert = NSAlert()
             alert.messageText = "Close this tab?"

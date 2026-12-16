@@ -58,6 +58,24 @@ enum Theme {
     static let codeSmall = Font.system(size: 11, design: .monospaced)
     static let codeControl = Font.system(size: 12, design: .monospaced)
     static let content = Font.system(size: 13, design: .monospaced)
+    static let contentBold = Font.system(size: 13, weight: .semibold, design: .monospaced)
+    static let contentSmall = Font.system(size: 12, design: .monospaced)
+    /// 13/22: SF Mono 13 is about 16 high.
+    static let contentLineSpacing: CGFloat = 6
+
+    // Conversation colours (Mono.dc.html)
+    /// A reply's text.
+    static let reply = Color(hex: 0xDFE0E0)
+    static let link = Color(hex: 0x419CFF)
+    static let error = Color(hex: 0xFF6B60)
+    /// The prompt row's fill.
+    static let promptFill = Color.white.opacity(0.05)
+    /// A request card's border.
+    static let attentionBorder = Color(hex: 0xFF9F0A).opacity(0.45)
+    static let choiceBorder = Color.white.opacity(0.08)
+    static let choiceSelected = Color(hex: 0x0A84FF).opacity(0.16)
+    static let choiceSelectedBorder = Color(hex: 0x0A84FF).opacity(0.55)
+    static let column: CGFloat = 760
 }
 
 extension NSColor {

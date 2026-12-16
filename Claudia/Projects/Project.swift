@@ -7,6 +7,7 @@ final class Tab: ObservableObject, Identifiable {
     enum Content {
         case new
         case terminal(TerminalSession)
+        case conversation(Conversation)
     }
 
     let id: UUID
@@ -20,6 +21,17 @@ final class Tab: ObservableObject, Identifiable {
     var terminal: TerminalSession? {
         if case .terminal(let session) = content { return session }
         return nil
+    }
+
+    var conversation: Conversation? {
+        if case .conversation(let c) = content { return c }
+        return nil
+    }
+
+    /// Stops whatever runs in the tab.
+    func terminate() {
+        terminal?.terminate()
+        if let c = conversation { Task { await c.stop() } }
     }
 }
 
@@ -47,6 +59,7 @@ final class Project: ObservableObject, Identifiable {
     var branch: String? { Git.branch(at: path) }
 
     var hasRunningProcess: Bool { tabs.contains { $0.terminal?.hasRunningProcess == true } }
+    var hasWorkingConversation: Bool { tabs.contains { $0.conversation?.phase == .working } }
 
     // MARK: Tabs
 
@@ -66,6 +79,11 @@ final class Project: ObservableObject, Identifiable {
         let session = TerminalSession(cwd: directory ?? path)
         session.onPage = true
         setContent(.terminal(session), of: tab)
+    }
+
+    /// Turns a tab into a conversation (a resumed one with `sessionID`).
+    func openConversation(in tab: Tab, sessionID: String? = nil, model: String? = nil, title: String? = nil) {
+        setContent(.conversation(Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title)), of: tab)
     }
 
     private func setContent(_ content: Tab.Content, of tab: Tab) {
@@ -100,7 +118,7 @@ final class Project: ObservableObject, Identifiable {
     /// always shows something.
     func close(_ tab: Tab, terminate: Bool = true) {
         guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        if terminate { tab.terminal?.terminate() }
+        if terminate { tab.terminate() }
         let wasSelected = tab.id == selectedTabID
         tabs.remove(at: i)
         if tabs.isEmpty {
@@ -111,13 +129,13 @@ final class Project: ObservableObject, Identifiable {
     }
 
     func closeOthers(than keep: Tab) {
-        for tab in tabs where tab.id != keep.id { tab.terminal?.terminate() }
+        for tab in tabs where tab.id != keep.id { tab.terminate() }
         tabs = tabs.filter { $0.id == keep.id }
         selectedTabID = keep.id
     }
 
     func terminateAll() {
-        for tab in tabs { tab.terminal?.terminate() }
+        for tab in tabs { tab.terminate() }
     }
 
     // MARK: Saving
@@ -136,6 +154,10 @@ final class Project: ObservableObject, Identifiable {
     struct SavedTab: Codable {
         var kind: String
         var directory: String?
+        /// A conversation resumes its Claude Code session.
+        var sessionID: String?
+        var model: String?
+        var title: String?
     }
 
     var saved: Saved {
@@ -144,6 +166,8 @@ final class Project: ObservableObject, Identifiable {
                   switch tab.content {
                   case .new: SavedTab(kind: "new")
                   case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
+                  case .conversation(let c):
+                      SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title)
                   }
               },
               selectedTab: selectedIndex)
@@ -154,6 +178,7 @@ final class Project: ObservableObject, Identifiable {
         for s in saved.tabs {
             let tab = addTab(select: false)
             if s.kind == "terminal" { openTerminal(in: tab, directory: s.directory) }
+            if s.kind == "conversation" { openConversation(in: tab, sessionID: s.sessionID, model: s.model, title: s.title) }
         }
         if tabs.isEmpty { addTab(select: false) }
         let i = min(max(saved.selectedTab ?? 0, 0), tabs.count - 1)

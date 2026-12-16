@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// An empty new tab: where you choose what it becomes. Conversations come
-/// in milestone 2; until then a terminal is the only choice, and ⏎ opens it.
+/// An empty new tab: where you choose what it becomes. ⏎ (or c) starts a
+/// conversation, t opens a terminal.
 struct NewTabView: View {
     let projectName: String
+    let openConversation: () -> Void
     let openTerminal: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("New tab in \(projectName)").foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 4) {
-                choice(mark: "❯", title: "Start a conversation", note: "not yet", enabled: false) {}
-                choice(mark: ">_", title: "Open a terminal", note: "⏎", enabled: true, action: openTerminal)
+                choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true, action: openConversation)
+                choice(mark: ">_", title: "Open a terminal", note: "t", enabled: true, action: openTerminal)
             }
         }
         .font(Theme.content)
@@ -20,7 +21,8 @@ struct NewTabView: View {
         .background(Theme.page)
         .focusable()
         .focusEffectDisabled()
-        .onKeyPress(.return) { openTerminal(); return .handled }
+        .onKeyPress(.return) { openConversation(); return .handled }
+        .onKeyPress("c") { openConversation(); return .handled }
         .onKeyPress("t") { openTerminal(); return .handled }
     }
 
