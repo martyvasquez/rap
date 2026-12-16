@@ -1,0 +1,229 @@
+import AppKit
+import Foundation
+import Testing
+
+/// The conversation model, driven through the real client over a scripted
+/// transport: what Claude Code would write goes in, the transcript and what
+/// Claudia wrote back come out.
+@MainActor
+@Suite struct ConversationTests {
+    let transport = ScriptedTransport()
+    let conversation: Conversation
+
+    init() {
+        let t = transport
+        transport.answers = [
+            "initialize": ["claude_code_version": "2.1.348", "current_permission_mode": "default",
+                           "models": [["value": "opus", "displayName": "Opus 5.5"], ["value": "haiku", "displayName": "Haiku 5.5"]]],
+            "set_model": [:], "set_permission_mode": ["mode": "acceptEdits"], "interrupt": [:],
+            "get_context_usage": ["percentage": 12.5],
+        ]
+        conversation = Conversation(cwd: NSTemporaryDirectory(), makeSession: { _, _ in ClaudeCodeSession(transport: t) })
+    }
+
+    private var users: [JSONObject] { transport.written.filter { $0["type"] as? String == "user" } }
+    private func subtypes() -> [String] {
+        transport.written.compactMap { ($0["request"] as? JSONObject)?["subtype"] as? String }
+    }
+    private func echo(_ i: Int = 0) {
+        transport.feed(["type": "user", "isReplay": true, "uuid": users[i]["uuid"]!, "message": ["role": "user", "content": "x"]])
+    }
+    private func reply(_ text: String, id: String = "msg_1") {
+        transport.feed(["type": "stream_event", "event": ["type": "message_start", "message": ["id": id]]])
+        transport.feed(["type": "stream_event", "event": ["type": "content_block_start", "index": 0, "content_block": ["type": "text"]]])
+        transport.feed(["type": "stream_event", "event": ["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": String(text.prefix(2))]]])
+        transport.feed(["type": "stream_event", "event": ["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": String(text.dropFirst(2))]]])
+        transport.feed(["type": "assistant", "uuid": "entry-1", "message": ["id": id, "model": "claude-opus-5-5", "content": [["type": "text", "text": text]]]])
+    }
+    private func result(_ subtype: String = "success", isError: Bool = false) {
+        transport.feed(["type": "result", "subtype": subtype, "is_error": isError, "result": ""])
+    }
+
+    @Test func firstPromptStartsTheAgentThenSendsIt() async throws {
+        conversation.post("hi")
+        #expect(conversation.phase == .working)
+        await settle()
+        #expect(subtypes().first == "initialize")
+        #expect(users.count == 1)
+        #expect((users[0]["message"] as? JSONObject)?["content"] as? String == "hi")
+        #expect(conversation.models.map(\.value) == ["opus", "haiku"])
+    }
+
+    @Test func aWholeTurn() async throws {
+        conversation.post("hi")
+        await settle()
+        transport.feed(["type": "system", "subtype": "init", "session_id": "sess-1", "model": "claude-opus-5-5", "permissionMode": "default"])
+        echo()
+        reply("Hello there")
+        await settle()
+        #expect(conversation.items.map(\.kind) == [.user, .assistant])
+        #expect(conversation.items[1].text == "Hello there")
+        #expect(conversation.phase == .working)
+        result()
+        await settle()
+        #expect(conversation.phase == .idle)
+        #expect(conversation.items[1].endsTurn && conversation.items[1].entryUUID == "entry-1")
+        #expect(conversation.sessionID == "sess-1" && conversation.modelName == "Opus 5.5")
+        #expect(conversation.contextPercent == 12.5)
+    }
+
+    @Test func pickedModelIsSetBeforeThePromptGoes() async throws {
+        conversation.setModel("haiku")
+        conversation.post("hi")
+        await settle()
+        let order = transport.written.compactMap { ($0["request"] as? JSONObject)?["subtype"] as? String ?? $0["type"] as? String }
+        #expect(order.prefix(3) == ["initialize", "set_model", "user"])
+    }
+
+    @Test func permissionPromptsComeAndGo() async throws {
+        conversation.post("write it")
+        await settle()
+        transport.feed(["type": "control_request", "request_id": "r1",
+                        "request": ["subtype": "can_use_tool", "tool_name": "Write", "input": [:], "tool_use_id": "t1"]])
+        transport.feed(["type": "control_request", "request_id": "r2",
+                        "request": ["subtype": "can_use_tool", "tool_name": "Bash", "input": [:], "tool_use_id": "t2"]])
+        await settle()
+        #expect(conversation.requests.map(\.id) == ["r1", "r2"])
+        conversation.respond(to: conversation.requests[0], .allow())
+        #expect(conversation.requests.map(\.id) == ["r2"])
+        transport.feed(["type": "control_cancel_request", "request_id": "r2"])
+        await settle()
+        #expect(conversation.requests.isEmpty)
+        #expect(transport.responses.count == 2)
+    }
+
+    @Test func interruptEndsTheTurnQuietly() async throws {
+        conversation.post("count to 300")
+        await settle()
+        echo()
+        reply("1 2 3")
+        await settle()
+        conversation.interrupt()
+        await settle()
+        #expect(subtypes().contains("interrupt"))
+        result("error_during_execution", isError: true)
+        await settle()
+        #expect(conversation.phase == .idle)
+        #expect(!conversation.items.contains { $0.kind == .error })
+        #expect(conversation.items.last?.text == "Interrupted · What should Claude do instead?")
+    }
+
+    @Test func aPromptSentWhileWorkingIsQueuedUntilTakenUp() async throws {
+        conversation.post("first")
+        await settle()
+        echo(0)
+        conversation.post("second")
+        await settle()
+        let second = try #require(conversation.items.last)
+        #expect(second.queued)
+        result()   // the first turn ends; the second is still waiting
+        await settle()
+        #expect(conversation.phase == .working)
+        echo(1)
+        await settle()
+        #expect(!second.queued)
+        reply("done")
+        result()
+        await settle()
+        #expect(conversation.phase == .idle)
+    }
+
+    @Test func modeFromClaudeCodeWins() async throws {
+        transport.answers["initialize"]?["current_permission_mode"] = "auto"
+        conversation.startIfNeeded()
+        await settle()
+        #expect(conversation.permissionMode == "auto" && conversation.autoModeAvailable)
+    }
+
+    @Test func refusedModeChangeIsUndoneAndExplained() async throws {
+        transport.refusals["set_permission_mode"] = "Auto mode isn't available"
+        conversation.startIfNeeded()
+        await settle()
+        conversation.setPermissionMode("auto")
+        await settle()
+        #expect(conversation.permissionMode == "default")
+        #expect(conversation.items.last?.kind == .error)
+    }
+
+    @Test func unexpectedExitIsShown() async throws {
+        conversation.post("hi")
+        await settle()
+        transport.exit(1, stderr: "segfault")
+        await settle()
+        #expect(conversation.phase == .idle)
+        #expect(conversation.items.last?.text.contains("exited with code 1") == true)
+    }
+
+    @Test func stopBeforeTheAgentStartsPutsThePromptBack() async throws {
+        let gate = Gate()
+        let t = transport
+        let c = Conversation(cwd: NSTemporaryDirectory(), makeSession: { _, _ in
+            await gate.wait()
+            return ClaudeCodeSession(transport: t)
+        })
+        c.draft = "more"
+        c.post("hello")
+        c.interrupt()
+        #expect(c.items.isEmpty && c.phase != .working)
+        #expect(c.draft == "hello\n\nmore")
+        gate.open()
+        await settle()
+        #expect(users.isEmpty)
+    }
+
+    @Test func toolCallsGetTheirResults() async throws {
+        conversation.post("write")
+        await settle()
+        transport.feed(["type": "assistant", "message": ["id": "m", "content": [
+            ["type": "tool_use", "id": "toolu_1", "name": "Write", "input": ["file_path": "/tmp/a"]]]]])
+        transport.feed(["type": "user", "message": ["role": "user", "content": [
+            ["type": "tool_result", "tool_use_id": "toolu_1", "content": "The user doesn't want to proceed with this tool use.", "is_error": true]]]])
+        await settle()
+        let tool = try #require(conversation.items.first { $0.kind == .tool })
+        #expect(tool.toolName == "Write" && tool.result == "You rejected this." && tool.resultIsError)
+    }
+
+    @Test func savedTranscriptIsShownOnResume() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-config-\(UUID().uuidString.prefix(6))")
+        let project = dir.appendingPathComponent("projects/-tmp-x")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let entries: [JSONObject] = [
+            ["type": "user", "timestamp": "2026-12-15T10:00:00.000Z", "message": ["role": "user", "content": "Rename the heading"]],
+            ["type": "user", "isMeta": true, "message": ["role": "user", "content": "<system-reminder>x</system-reminder>"]],
+            ["type": "assistant", "uuid": "e1", "message": ["id": "m1", "content": [
+                ["type": "tool_use", "id": "t1", "name": "Edit", "input": ["file_path": "/x"]]]]],
+            ["type": "user", "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": "t1", "content": "ok"]]]],
+            ["type": "assistant", "uuid": "e2", "message": ["id": "m2", "content": [["type": "text", "text": "Done."]]]],
+            ["type": "user", "message": ["role": "user", "content": "<command-name>/model</command-name><command-args>haiku</command-args>"]],
+            ["type": "custom-title", "customTitle": "heading-rename"],
+        ]
+        let text = entries.map { String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
+        try text.write(to: project.appendingPathComponent("sess-9.jsonl"), atomically: true, encoding: .utf8)
+        setenv("CLAUDE_CONFIG_DIR", dir.path, 1)
+        defer { unsetenv("CLAUDE_CONFIG_DIR") }
+
+        let c = Conversation(cwd: NSTemporaryDirectory(), sessionID: "sess-9", makeSession: { _, _ in fatalError() })
+        #expect(c.items.map(\.kind) == [.user, .tool, .assistant, .user])
+        #expect(c.items[0].date != nil)
+        #expect(c.items[1].result == "ok" && c.items[1].finalized)
+        #expect(c.items[2].endsTurn)
+        #expect(c.items[3].text == "/model haiku")
+        #expect(c.title == "heading-rename" && c.displayTitle == "heading-rename")
+    }
+}
+
+/// Holds an async call until opened.
+@MainActor
+final class Gate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}

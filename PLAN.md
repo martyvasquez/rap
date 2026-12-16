@@ -291,6 +291,18 @@ events) so a second agent can be added later without touching the views.
    (`current_permission_mode`), not assume `default`. Debug builds can
    record what `claude` writes, for replay tests (`ClaudiaRecordDir`).
 
+   **Step 2, the model: done** (`Claudia/Conversation/`, about 900 lines
+   against Toasty's 2k). `Conversation` holds the transcript, the turn
+   (queued prompts, interrupt, prompts withdrawn if stopped before the
+   agent starts), permission requests, model and mode; `MessageReader`
+   is Toasty's parsing of Claude Code's messages, `Transcript` reads a
+   saved session for resume. Tested through the real client over the
+   scripted transport (12 tests), plus the plan's **recorded replays**:
+   `LiveConversationTests` records a real turn (`CLAUDIA_LIVE=1
+   CLAUDIA_RECORD_FIXTURE=…`) with account details and the user's setup
+   (skills, commands, hook output, paths) stripped, and `ReplayTests`
+   replays it on every run. Re-record after a Claude Code update.
+
    No fork yet, but keep
    room for it: keep each transcript entry's uuid on its item, and leave a
    place in the item menu where "Fork from here" will go.

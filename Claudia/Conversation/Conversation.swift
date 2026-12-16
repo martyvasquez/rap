@@ -1,0 +1,432 @@
+import AppKit
+import Combine
+
+/// A conversation tab: the transcript, the agent, and what it's waiting on.
+/// It shows what Claude Code reports and passes on what the user types or
+/// decides; it never steers the agent itself.
+final class Conversation: ObservableObject, Identifiable {
+    enum Phase: Equatable {
+        case idle
+        /// The agent is starting (nothing sent yet).
+        case starting
+        case working
+    }
+
+    /// A permission prompt or question, and when it came in.
+    struct Request: Identifiable {
+        let permission: PermissionRequest
+        let received = Date()
+        var id: String { permission.id }
+    }
+
+    struct BackgroundTask: Identifiable, Equatable {
+        let id: String
+        let description: String
+    }
+
+    typealias SessionFactory = @MainActor (_ cwd: String, _ resume: String?) async throws -> AgentSession
+
+    let id: UUID
+    let cwd: String
+
+    @Published internal(set) var items: [ConversationItem] = []
+    @Published internal(set) var phase: Phase = .idle
+    @Published internal(set) var requests: [Request] = []
+    @Published internal(set) var sessionID: String?
+    /// The model in use (Claude Code's id for it).
+    @Published internal(set) var model: String?
+    @Published internal(set) var models: [AgentInfo.Model] = []
+    @Published internal(set) var commands: [AgentInfo.Command] = []
+    @Published internal(set) var permissionMode = "default"
+    /// Auto mode is offered once it's known to work (the user's default, or
+    /// Claude Code switched to it), as the CLI does.
+    @Published internal(set) var autoModeAvailable = false
+    /// A transient status line ("Compacting conversation…", "Retrying…").
+    @Published internal(set) var status: String?
+    /// Claude Code's name for the session (/rename, or its own).
+    @Published internal(set) var title: String?
+    @Published internal(set) var backgroundTasks: [BackgroundTask] = []
+    /// How full the context window is, 0–100.
+    @Published internal(set) var contextPercent: Double?
+    @Published internal(set) var turnStarted: Date?
+
+    // The composer
+    @Published var draft = ""
+    @Published var attachments: [NSImage] = []
+
+    let activity = TurnActivity()
+
+    /// The model chosen in this tab's menu; survives restarts and relaunch.
+    internal(set) var pickedModel: String?
+
+    private let makeSession: SessionFactory
+    internal var session: AgentSession?
+    /// From asking for the agent until it takes messages.
+    internal var launching = false
+    /// Messages waiting for the agent to start: prompts as (text, images, uuid).
+    internal var pendingPrompts: [(text: String, images: [AgentImage], uuid: String, item: ConversationItem)] = []
+    private var pendingMode: String?
+    private var stopping = false
+
+    // Turn bookkeeping (see MessageReader.swift)
+    /// Prompts sent from here, until Claude Code echoes them.
+    internal var sentPrompts: Set<String> = []
+    /// Prompts Claude Code hasn't taken up yet (it queues them while busy).
+    internal var waitingPrompts: Set<String> = []
+    internal var queuedItems: [String: ConversationItem] = [:]
+    internal var turnRunning = false
+    internal var turnPrompt: String?
+    internal var interrupted = false
+    internal var resultCount = 0
+    internal var streaming: [Int: ConversationItem] = [:]
+    internal var streamingMessageID: String?
+    internal var tools: [String: ConversationItem] = [:]
+    internal var informational: [String: ConversationItem] = [:]
+
+    init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, title: String? = nil,
+         makeSession: @escaping SessionFactory = Conversation.claudeCode) {
+        self.id = id
+        self.cwd = cwd
+        self.sessionID = sessionID
+        self.pickedModel = pickedModel
+        self.title = title
+        self.makeSession = makeSession
+        // Until Claude Code says, the mode it will start in, from the settings files.
+        if let mode = Self.configuredDefaultMode(cwd: cwd) {
+            permissionMode = mode
+            if mode == "auto" { autoModeAvailable = true }
+        }
+        if let sessionID { loadHistory(sessionID) }
+    }
+
+    /// Claude Code, as installed.
+    static let claudeCode: SessionFactory = { cwd, resume in
+        let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
+        guard let claude = env.claude else { throw AgentError.notInstalled }
+        return ClaudeCodeSession(claude: claude, cwd: cwd, resume: resume, environment: env.variables)
+    }
+
+    var isReady: Bool { session?.isRunning == true && !launching }
+    var needsInput: Bool { !requests.isEmpty }
+
+    /// The model's name for the menu ("Opus 5.5").
+    var modelName: String? {
+        guard let model else { return models.isEmpty ? nil : "Default" }
+        return models.first { $0.value == model }?.name ?? Self.prettyModel(model)
+    }
+
+    /// What the tab is called: Claude Code's name, else the first prompt.
+    var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        if let first = items.first(where: { $0.kind == .user && !$0.text.isEmpty })?.text {
+            return String(first.split(separator: "\n").first ?? "").prefix(40).trimmingCharacters(in: .whitespaces)
+        }
+        return "New Conversation"
+    }
+
+    static func prettyModel(_ id: String) -> String {
+        var parts = id.replacingOccurrences(of: "claude-", with: "").split(separator: "-").map(String.init)
+        if let last = parts.last, last.count == 8, Int(last) != nil { parts.removeLast() }
+        guard let family = parts.first else { return id }
+        let version = parts.dropFirst().filter { Int($0) != nil }.joined(separator: ".")
+        let extra = parts.dropFirst().filter { Int($0) == nil }.joined(separator: " ")
+        return [family.capitalized, version, extra].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    // MARK: What the user does
+
+    /// Sends the composer's text and images.
+    func submit() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        let images = attachments
+        draft = ""
+        attachments = []
+        post(text, images: images)
+    }
+
+    func post(_ text: String, images: [NSImage] = []) {
+        let item = ConversationItem(kind: .user, text: text)
+        item.images = images
+        items.append(item)
+        let uuid = UUID().uuidString.lowercased()
+        sentPrompts.insert(uuid)
+        if turnRunning {
+            // Claude is busy: Claude Code queues it.
+            item.queued = true
+            queuedItems[uuid] = item
+        } else {
+            beginTurn(prompt: uuid)
+        }
+        turnRunning = true
+        waitingPrompts.insert(uuid)
+        phase = .working
+        let encoded = images.compactMap(Self.png)
+        if isReady {
+            session?.send(text: text, images: encoded, uuid: uuid)
+        } else {
+            pendingPrompts.append((text, encoded, uuid, item))
+            startIfNeeded()
+        }
+    }
+
+    internal func beginTurn(prompt: String?) {
+        interrupted = false
+        turnStarted = Date()
+        turnPrompt = prompt
+        activity.reset()
+    }
+
+    /// Stops the turn, like Esc in the CLI.
+    func interrupt() {
+        guard phase == .working || !requests.isEmpty else { return }
+        if withdrawUnsentPrompts() { return }
+        interrupted = true
+        requests.removeAll()
+        guard let session, isReady else { return }
+        let count = resultCount
+        Task { try? await session.interrupt() }
+        // If Claude Code never took the prompt up, no result is coming.
+        if let prompt = turnPrompt, waitingPrompts.contains(prompt) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self, self.turnRunning, self.interrupted, self.resultCount == count,
+                      self.waitingPrompts.contains(prompt) else { return }
+                self.endTurn(at: Date(), duration: nil)
+                self.append(.error, "Claude Code never picked up that message, so there was nothing to stop. Send it again.")
+            }
+        }
+    }
+
+    /// Stopped before the agent started: the prompts go back to the composer.
+    private func withdrawUnsentPrompts() -> Bool {
+        guard !pendingPrompts.isEmpty, !isReady else { return false }
+        let withdrawn = pendingPrompts
+        pendingPrompts = []
+        for p in withdrawn {
+            sentPrompts.remove(p.uuid)
+            waitingPrompts.remove(p.uuid)
+        }
+        items.removeAll { item in withdrawn.contains { $0.item === item } }
+        draft = (withdrawn.map(\.item.text) + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        attachments = withdrawn.flatMap(\.item.images) + attachments
+        turnRunning = false
+        turnPrompt = nil
+        turnStarted = nil
+        phase = launching ? .starting : .idle
+        return true
+    }
+
+    func respond(to request: Request, _ decision: PermissionDecision) {
+        requests.removeAll { $0.id == request.id }
+        if case .deny(_, true) = decision { interrupted = true }
+        session?.respond(to: request.permission, with: decision)
+    }
+
+    func setModel(_ value: String) {
+        model = value
+        pickedModel = value
+        guard let session, isReady else { return }  // applied when it starts
+        Task { [weak self] in
+            do { try await session.setModel(value) } catch { self?.append(.error, error.localizedDescription) }
+        }
+    }
+
+    func setPermissionMode(_ mode: String) {
+        let previous = permissionMode
+        permissionMode = mode
+        guard let session, isReady else { pendingMode = mode; return }
+        Task { [weak self] in
+            do {
+                let effective = try await session.setPermissionMode(mode)
+                guard let self, self.permissionMode == mode, let effective, effective != mode else { return }
+                self.noteModeChange(effective)
+            } catch {
+                // Refused: the menu shows the mode still in effect, and why.
+                guard let self else { return }
+                if self.permissionMode == mode { self.permissionMode = previous }
+                self.append(.error, error.localizedDescription)
+            }
+        }
+    }
+
+    internal func noteModeChange(_ mode: String) {
+        permissionMode = mode
+        if mode == "auto" { autoModeAvailable = true }
+    }
+
+    /// Like Shift-Tab in the CLI.
+    func cyclePermissionMode() {
+        let modes = ["default", "acceptEdits", "plan"] + (autoModeAvailable ? ["auto"] : [])
+        let i = modes.firstIndex(of: permissionMode) ?? -1
+        setPermissionMode(modes[(i + 1) % modes.count])
+    }
+
+    func stopTask(_ id: String) {
+        guard let session else { return }
+        Task { try? await session.stopTask(id) }
+    }
+
+    // MARK: The agent
+
+    /// Starts the agent now (it otherwise starts with the first prompt).
+    func startIfNeeded() {
+        guard session == nil, !launching else { return }
+        launching = true
+        stopping = false
+        if phase == .idle { phase = .starting }
+        Task { [weak self] in await self?.launch() }
+    }
+
+    private func launch() async {
+        do {
+            let session = try await makeSession(cwd, sessionID)
+            session.onEvent = { [weak self] in self?.handle($0) }
+            self.session = session
+            let info = try await session.start()
+            models = info.models
+            commands = info.commands
+            if let mode = info.permissionMode { noteModeChange(mode) }
+            if let picked = pickedModel {
+                try? await session.setModel(picked)
+                model = picked
+            }
+            if let mode = pendingMode {
+                pendingMode = nil
+                if mode != permissionMode || info.permissionMode == nil {
+                    permissionMode = mode
+                    _ = try? await session.setPermissionMode(mode)
+                }
+            }
+            launching = false
+            let waiting = pendingPrompts
+            pendingPrompts = []
+            for p in waiting { session.send(text: p.text, images: p.images, uuid: p.uuid) }
+            if waiting.isEmpty, phase == .starting { phase = .idle }
+            refreshContextUsage()
+        } catch {
+            launching = false
+            let stillRunning = session
+            session = nil
+            if let stillRunning { await stillRunning.stop() }
+            for p in pendingPrompts { sentPrompts.remove(p.uuid); waitingPrompts.remove(p.uuid) }
+            pendingPrompts = []
+            turnRunning = false
+            turnStarted = nil
+            phase = .idle
+            append(.error, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+
+    /// Ends the agent (the tab is closing).
+    func stop() async {
+        stopping = true
+        let s = session
+        session = nil
+        await s?.stop()
+    }
+
+    /// For quitting: the running Claude Code sessions.
+    var claudeCodeSession: ClaudeCodeSession? { session as? ClaudeCodeSession }
+
+    func refreshContextUsage() {
+        guard let session, isReady else { return }
+        Task { [weak self] in
+            guard let usage = try? await session.contextUsage() else { return }
+            let p = usage["percentage"] as? Double ?? (usage["percentage"] as? Int).map(Double.init)
+            self?.contextPercent = p
+        }
+    }
+
+    /// Everything the agent reports.
+    func handle(_ event: AgentEvent) {
+        switch event {
+        case .message(let m):
+            read(m, live: true)
+        case .permissionRequest(let r):
+            requests.append(Request(permission: r))
+        case .permissionCancelled(let id):
+            requests.removeAll { $0.id == id }
+        case .exited(_, let error):
+            agentExited(error: error)
+        }
+    }
+
+    private func agentExited(error: String?) {
+        session = nil
+        launching = false
+        requests.removeAll()
+        backgroundTasks = []
+        let wasWorking = phase == .working
+        if turnRunning { endTurn(at: Date(), duration: nil) }
+        waitingPrompts.removeAll()
+        phase = .idle
+        if stopping { return }
+        if let error {
+            append(.error, error)
+        } else if wasWorking {
+            append(.error, "Claude Code stopped.")
+        }
+    }
+
+    // MARK: Helpers
+
+    internal func append(_ kind: ConversationItem.Kind, _ text: String) {
+        items.append(ConversationItem(kind: kind, text: text))
+    }
+
+    /// A turn ended (its result, an interrupt nobody answered, an exit).
+    internal func endTurn(at date: Date, duration: Int?) {
+        finishStreaming()
+        markTurnEnd(at: date, duration: duration)
+        turnRunning = false
+        turnStarted = nil
+        turnPrompt = nil
+        interrupted = false
+        requests.removeAll()
+        phase = .idle
+    }
+
+    internal func markTurnEnd(at date: Date?, duration: Int?) {
+        let start = (items.lastIndex { $0.startsTurn } ?? -1) + 1
+        markTurnEnd(in: items[start...], at: date, duration: duration)
+    }
+
+    internal func markTurnEnd(in turn: ArraySlice<ConversationItem>, at date: Date?, duration: Int?) {
+        let replies = turn.filter { $0.kind == .assistant && !$0.text.isEmpty }
+        guard let last = replies.last else { return }
+        last.turnText = replies.map(\.text).joined(separator: "\n\n")
+        last.turnDuration = duration
+        last.finishedAt = date ?? last.date
+        last.endsTurn = true
+    }
+
+    internal func finishStreaming() {
+        for item in streaming.values where !item.finalized && item.kind != .tool { item.finalized = true }
+        streaming.removeAll()
+    }
+
+    private static func png(_ image: NSImage) -> AgentImage? {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let data = rep.representation(using: .png, properties: [:]) else { return nil }
+        return AgentImage(mediaType: "image/png", base64: data.base64EncodedString())
+    }
+
+    /// `permissions.defaultMode` as Claude Code resolves it: local, then
+    /// project, then user settings. For display until Claude Code says.
+    nonisolated static func configuredDefaultMode(cwd: String) -> String? {
+        let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".claude")
+        let files = [
+            (cwd as NSString).appendingPathComponent(".claude/settings.local.json"),
+            (cwd as NSString).appendingPathComponent(".claude/settings.json"),
+            (configDir as NSString).appendingPathComponent("settings.json"),
+        ]
+        for f in files {
+            guard let data = FileManager.default.contents(atPath: f),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? JSONObject,
+                  let mode = (json["permissions"] as? JSONObject)?["defaultMode"] as? String else { continue }
+            return mode
+        }
+        return nil
+    }
+}
