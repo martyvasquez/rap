@@ -39,6 +39,8 @@ enum MainMenu {
             item("Switch Project…", #selector(AppDelegate.showSwitcher(_:)), "p"),
             item("Git…", #selector(AppDelegate.showGit(_:)), "g"),
             .separator(),
+            item("Full-Width Conversations", #selector(AppDelegate.toggleFullWidthConversations(_:))),
+            .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))
 

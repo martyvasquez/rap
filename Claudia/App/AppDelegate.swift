@@ -256,6 +256,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showSwitcher(_ sender: Any?) { current?.toggleSwitcher() }
     @objc func showGit(_ sender: Any?) { current?.toggleGit() }
+
+    @objc func toggleFullWidthConversations(_ sender: Any?) {
+        Appearance.shared.fullWidthConversations.toggle()
+    }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleFullWidthConversations(_:)) {
+            item.state = Appearance.shared.fullWidthConversations ? .on : .off
+        }
+        return true
+    }
     @objc func nextTab(_ sender: Any?) { current?.selectNeighbourTab(1) }
     @objc func previousTab(_ sender: Any?) { current?.selectNeighbourTab(-1) }
 }

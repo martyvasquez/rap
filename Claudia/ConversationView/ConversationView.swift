@@ -2,11 +2,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// A conversation tab (Mono.dc.html): the transcript in a centred column up
-/// to 760 pt, and under it the composer, or what Claude is waiting on.
+/// to 760 pt, and under it the composer, or what Claude is waiting on. Full
+/// width (View ▸ Full-Width Conversations): the transcript spans the window
+/// like a terminal, and the composer is docked along the bottom.
 struct ConversationView: View {
     @ObservedObject var conversation: Conversation
     let projectName: String
     var fork: ((ConversationItem) -> Void)? = nil
+    @ObservedObject private var appearance = Appearance.shared
+
+    private var full: Bool { appearance.fullWidthConversations }
+    /// The terminal's side margins, full width; the column's, otherwise.
+    private var sideInset: CGFloat { full ? 20 : 40 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,9 +24,9 @@ struct ConversationView: View {
                     TranscriptView(conversation: conversation)
                 }
                 .textSelection(.enabled)
-                .frame(maxWidth: Theme.column, alignment: .leading)
+                .frame(maxWidth: full ? .infinity : Theme.column, alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 40)
+                .padding(.horizontal, sideInset)
                 .padding(.top, 28)
                 .padding(.bottom, 12)
             }
@@ -42,19 +49,36 @@ struct ConversationView: View {
             }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                StatusLine(conversation: conversation)
-                if let request = conversation.requests.first {
-                    RequestCard(conversation: conversation, request: request, projectName: projectName)
-                } else {
-                    Composer(conversation: conversation)
+            if full {
+                // Docked: the status line, then the prompt across the window
+                // under a hairline, like a terminal's last line.
+                VStack(alignment: .leading, spacing: 0) {
+                    StatusLine(conversation: conversation)
+                        .padding(.horizontal, sideInset).padding(.bottom, 8)
+                    if let request = conversation.requests.first {
+                        RequestCard(conversation: conversation, request: request, projectName: projectName)
+                            .padding(.horizontal, sideInset).padding(.bottom, 16)
+                    } else {
+                        Rectangle().fill(Theme.hairline).frame(height: 0.5)
+                        Composer(conversation: conversation, docked: true)
+                    }
                 }
+                .padding(.top, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    StatusLine(conversation: conversation)
+                    if let request = conversation.requests.first {
+                        RequestCard(conversation: conversation, request: request, projectName: projectName)
+                    } else {
+                        Composer(conversation: conversation)
+                    }
+                }
+                .frame(maxWidth: Theme.column)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, sideInset)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
             }
-            .frame(maxWidth: Theme.column)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 40)
-            .padding(.top, 8)
-            .padding(.bottom, 20)
         }
         .background(Theme.page)
         .environment(\.colorScheme, .dark)
@@ -140,6 +164,9 @@ private struct StatusLine: View {
 /// and model menus, attach, and send (or stop, while Claude works).
 struct Composer: View {
     @ObservedObject var conversation: Conversation
+    /// Full width: no box; the prompt runs across the window's bottom, with
+    /// the terminal's margins, on a faintly raised band.
+    var docked = false
     @FocusState private var focused: Bool
     @State private var dropping = false
 
@@ -189,9 +216,7 @@ struct Composer: View {
             .foregroundStyle(Theme.secondary)
             .padding(.leading, 16)
         }
-        .padding(.top, 12).padding(.bottom, 8).padding(.leading, 14).padding(.trailing, 10)
-        .background(Theme.field, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping ? Theme.accent : Theme.hairline, lineWidth: dropping ? 1 : 0.5))
+        .modifier(ComposerChrome(docked: docked, dropping: dropping))
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
         .onAppear { focused = true }
         .onChange(of: conversation.composerFocus) { focused = true }
@@ -343,5 +368,28 @@ private struct ModelMenu: View {
         .fixedSize()
         .padding(.horizontal, 8)
         .frame(height: 28)
+    }
+}
+
+/// The composer's frame: a rounded field-coloured box in the column, or a
+/// docked band across the window (full width).
+private struct ComposerChrome: ViewModifier {
+    let docked: Bool
+    let dropping: Bool
+
+    func body(content: Content) -> some View {
+        if docked {
+            content
+                // ❯ in line with the sent prompts' ❯ above it (20 margin + 12).
+                .padding(.top, 14).padding(.bottom, 12).padding(.leading, 32).padding(.trailing, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.field.opacity(0.55))
+                .overlay { if dropping { Rectangle().strokeBorder(Theme.accent, lineWidth: 1) } }
+        } else {
+            content
+                .padding(.top, 12).padding(.bottom, 8).padding(.leading, 14).padding(.trailing, 10)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping ? Theme.accent : Theme.hairline, lineWidth: dropping ? 1 : 0.5))
+        }
     }
 }
