@@ -330,8 +330,8 @@ events) so a second agent can be added later without touching the views.
      the composer (or a request card) is a box across the panel, set in 8 pt
      from its edges as the panel is from the window. Off by default: the
      760 pt column.
-   - **Composer hints** say what works: `⏎ send ⌥⏎ new line ⇧⇥ mode`. The
-     canvas's `/ commands @ files` waits for autocomplete, not built yet.
+   - **No key hints under the composer** (removed 2026-12-16 as clutter):
+     the tooltips name the keys (send ⏎, stop esc, mode ⇧⇥).
    - **The mode** shows as a word left of the model menu, coloured by mode.
    - **Tab labels:** orange while Claude waits on you, brighter while it
      works; no dots.

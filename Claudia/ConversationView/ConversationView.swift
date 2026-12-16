@@ -202,9 +202,7 @@ struct Composer: View {
                     .onPasteCommand(of: [.image, .fileURL]) { providers in load(providers) }
             }
             HStack(spacing: 4) {
-                Text("⏎ send")
-                Text("⌥⏎ new line").padding(.leading, 12)
-                Text("⇧⇥ mode").padding(.leading, 12)
+                // No key hints: the controls' tooltips name their keys.
                 Spacer()
                 ModeMenu(conversation: conversation)
                 ModelMenu(conversation: conversation)
