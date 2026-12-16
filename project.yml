@@ -57,10 +57,12 @@ targets:
         OTHER_LDFLAGS: ["-lc++"]
       configs:
         # Debug builds are a separate app, with their own projects and state.
+        # On the panes branch (an experiment) it's "Claudia Panes", so trying
+        # it never touches Claudia Debug's state. Put back before merging.
         Debug:
-          PRODUCT_NAME: Claudia Debug
-          PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.debug
-          APP_DISPLAY_NAME: Claudia Debug
+          PRODUCT_NAME: Claudia Panes
+          PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.panes
+          APP_DISPLAY_NAME: Claudia Panes
 
   # Tests of the agent client. Not hosted in the app: they compile the
   # agent sources themselves, so running them starts no windows or shells.
