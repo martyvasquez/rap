@@ -13,7 +13,7 @@ a Claude front end called "Claudia" could read as an Anthropic product.
   macOS and Claude Code, nothing else. **No Node.js.**
 - **Keep the native conversation view.** It is the reason the app exists;
   the terminal is for terminal work, not for running agents.
-- **Few features, done well:** workspaces and groups, conversations,
+- **Few features, done well:** projects and groups, conversations,
   terminal tabs, git. Dictation is not part of Claudia; it becomes its own
   global app.
 
@@ -24,24 +24,119 @@ should feel like building something. Reference:
 [`docs/design/reference-rex.png`](docs/design/reference-rex.png) (the Rex
 app). What to take from it:
 
-- **Near-black, low-chrome window.** No visible panels or borders beyond
-  what separates content; the content runs edge to edge.
-- **Tabs in the title bar** as rounded pills with an icon per kind
-  (conversation, terminal, other agent), one row, next to the traffic
-  lights. The active tab is a slightly lighter pill.
-- **Workspace switcher as a pill** at the left of the title bar, opening a
-  popover: filter-or-create field, workspaces with ⌘1, ⌘2…, New Session
-  ⌘N. Groups belong in this popover. Decide in milestone 1 whether Toasty's
-  workspace sidebar survives at all or the popover replaces it.
+- **Near-black, low-chrome window.** No borders beyond what separates
+  content; the content sits in one inset panel inside the chrome.
+- **Two typefaces, split by role, as Rex does:** the system font for the
+  app's own controls, monospace for content and anything code-like (see
+  Typography below).
+- **Tabs in the title bar**, one row next to the traffic lights; the
+  active tab slightly lighter.
+- **Project switcher as a pill** at the left of the title bar, opening a
+  popover. Groups live in this popover.
 - **Few, quiet controls** at the right of the title bar (icons only).
 - **Restrained colour:** one accent (blue for links, code and the current
-  selection) on greys; colour otherwise only for meaning (mode, errors).
+  selection) on greys; colour otherwise only for meaning (status, group,
+  mode, errors).
 
-The conversation stays the native view, not a terminal; the reference sets
-the window, tabs and switcher, and the overall mood. Typography and layout
-of the conversation itself start from Toasty's (`ClaudeTypography.swift`,
-`ClaudeStyle.swift`, `App/Theme.swift`) and get restyled to match. Design
-decisions go in this section as they are made.
+### The designs
+
+Canvas: https://claude.ai/code/artifact/d73dfb65-c7af-431a-a6e0-48e1018531ec
+("Toasty without a sidebar", drawn for Toasty; read it with the artifact
+tools). Two sets of three 1280×800 artboards:
+
+- **The target: the "Monospace" set** (right-hand column):
+  `Mono.dc.html` "Monospace, Rex-style", `MonoGroups.dc.html`,
+  `MonoGit.dc.html`. Despite the name it now uses the two-typeface blend
+  below.
+- An earlier all-SF Pro set (`Main`, `Groups`, `GitPopover`) with the same
+  structure, a 52 px bar, blue user bubbles and a rounder composer. Kept
+  for reference only.
+
+**Typography.** Rex itself works this way: its window draws with the
+system font, and only its terminal panes are monospaced (checked in the
+Rex app: no bundled text fonts, system and system-monospaced font calls).
+
+| Role | Face | Examples |
+|---|---|---|
+| App controls | SF Pro, 13 px (12 for small labels) | project pill, conversation tab names, popover rows, group headers (600, 12 px), buttons, menus, the model menu, "1 commit to push" |
+| Numbers in controls | SF Pro with tabular digits | `+3 ↑1`, ⌘1…⌘9, counts |
+| Code-like text in controls | SF Mono, 11–12 px | branch names, file paths, A/M status, +/− counts, terminal tab names (`zsh`) |
+| Content | SF Mono, 13/22 | the whole conversation panel: prompts, tool lines, replies, the composer and its hint row; commit message field |
+
+**The window** (`Mono.dc.html`). **There is no sidebar.**
+
+- **Title bar, 44 px**, in the chrome colour with no line under it:
+  traffic lights; the project pill (folder icon, name, an orange dot when
+  another project needs input, chevron); the tabs; a +; then, alone on
+  the right, the Git button.
+- **Tabs** are plain text, 13 px SF Pro, short names (`heading-rename`). The
+  active tab gets a faint fill (white 8%), no border or shadow. A terminal
+  tab has a `>_` icon and shows the shell (`zsh`) in SF Mono 12 px, in
+  secondary grey.
+- **Content** sits in an inset panel: 8 px from the window edges, radius
+  10, a hairline border (white 9%), in the page colour, so the chrome
+  frames it.
+- **Conversation**, a centred column up to 760 px, 13/22 text:
+  - the prompt as a row with a blue `❯` on a faint fill (white 5%),
+    radius 8, not a bubble;
+  - collapsed tool steps as one grey line: `⏺ Ran the release script… · 2
+    steps`;
+  - the reply indented 22 px under it; bold in white; list bullets as blue
+    en dashes; inline code in light blue (`#60afff`) with no background;
+  - the time under the turn, 12 px, white 40%.
+- **Composer**: radius 10, a blue `❯` before the field; under it a hint
+  row (`⏎ send  / commands  @ files`), then the model menu, attach
+  (paperclip) and a square-ish send button (26 px, radius 7).
+
+**Project groups** (`MonoGroups.dc.html`). The pill opens a 410 px
+popover: "Filter or create…"; groups as collapsible headers with a coloured
+folder icon (Archive collapsed, with a count); each project row shows its
+status dot, its branch, and ⌘1…⌘9; a check and a blue tint on the current
+one. Then New Project… ⇧⌘N and New Group…. A project's context menu:
+Open in New Window, Rename…, Move to Group ▸ (groups with colour swatches,
+New Group…, No Group), Remove.
+
+**Git** (`MonoGit.dc.html`). The title-bar button reads `main +3 ↑1`
+(branch, changed files, commits to push) and fills when open. Its 420 px
+popover, pinned to the right edge: branch and "1 commit to push"; the
+changed files (A/M, path, +/− counts); a commit message field; Commit &
+Push (blue), Commit, and a ⋯ menu.
+
+**Tabs hold conversations and terminals.** A new tab (+, or ⌘T) is where
+you choose: start a conversation or open a terminal in it. That empty new
+tab isn't drawn yet.
+
+Palette, from the canvas (theme "Ink"; a "Graphite" alternative exists):
+
+| Token | Ink | Use |
+|---|---|---|
+| chrome | `#0b0c0f` | window and title bar |
+| page | `#111318` | content panel |
+| field | `#1a1d23` | composer |
+| floating | `#262a31` | popovers, menus |
+| accent | `#0a84ff` | prompt marks, bullets, selection, primary button |
+| link/code | `#60afff` | inline code |
+| attention | `#ff9f0a` | needs input |
+| text | white 85% / secondary 55% / faint 40% | |
+
+### Differences from the canvas for Claudia
+
+The canvas was drawn for Toasty, so some of it doesn't apply:
+
+- **Leave out** the Dictate button in the composer. "Remove from Toasty"
+  becomes "Remove".
+- **Status dots stay** (orange needs input, blue finished) on project
+  rows and the pill. They come from the app's own sessions, not from
+  Toasty's transcript-reading activity code, so they're cheap;
+  notifications can still wait. The monospace tabs dropped their dot, so a
+  finished tab is only brighter text (white 85% against 55%); check that
+  reads clearly enough in the app.
+- **"Message drafted by Claude"** in the Git popover needs a model call.
+  Milestone 3 ships with a plain message field; drafting comes after.
+
+The conversation view's code starts from Toasty's (`ClaudeTypography.swift`,
+`ClaudeStyle.swift`, `App/Theme.swift`) and is restyled to the monospace
+set. Design decisions go in this section as they are made.
 
 ## What carries over from Toasty
 
@@ -52,7 +147,7 @@ milestone needs them, trimming what they reference. Paths are in
 | Keep | From Toasty | Notes |
 |---|---|---|
 | App shell | `App/` (6.2k lines) | Trim: no browser, widgets, TeeUp, JetBrains handoff unless wanted. Sparkle updater can wait. |
-| Workspaces, groups, worktrees | `Workspaces/` (3.5k) | |
+| Projects, groups, worktrees | `Workspaces/` (3.5k) | Toasty calls them workspaces; Claudia calls them projects, in the UI and in code. |
 | Terminal tabs | `Terminal/` (2.5k), `Vendor/GhosttyVt.xcframework`, `Resources/ShellIntegration` | `scripts/build-ghostty-vt.sh` |
 | Git | `Inspector/GitChanges.swift`, `GitActions.swift`, `DiffDocument.swift`, `DiffPage.swift`, `FilePage.swift`, `InspectorKit.swift` | |
 | Process tracking | `Processes/` (0.7k) | `ProcessReaper` tags a conversation's processes. |
@@ -105,7 +200,7 @@ events) so a second agent can be added later without touching the views.
 ## Milestones
 
 1. **Skeleton.** `project.yml`, app shell, one window styled per Design
-   (title bar tabs, workspace switcher), workspaces and groups, terminal
+   (title bar tabs, project switcher), projects and groups, terminal
    tabs. Usable as a terminal app.
 2. **Conversations.** The Swift `claude` client behind `AgentSession`;
    the conversation view ported onto it. Streaming, permission prompts,
