@@ -98,6 +98,43 @@ final class ProjectStore: ObservableObject {
         setNeedsSave()
     }
 
+    /// Drag and drop in the dropdown: `project` goes just before `target`
+    /// (in `target`'s group), or with no target to the end of `group`.
+    func move(_ project: Project, before target: Project?, group: UUID?) {
+        guard target?.id != project.id else { return }
+        projects.removeAll { $0.id == project.id }
+        project.groupID = target?.groupID ?? group
+        if let target, let i = projects.firstIndex(where: { $0.id == target.id }) {
+            projects.insert(project, at: i)
+        } else if let last = projects.lastIndex(where: { $0.groupID == project.groupID }) {
+            projects.insert(project, at: last + 1)
+        } else {
+            projects.append(project)
+        }
+        // Moved into a collapsed group: open it, so you see where it went.
+        if let g = project.groupID, let i = groups.firstIndex(where: { $0.id == g }) { groups[i].collapsed = false }
+        setNeedsSave()
+    }
+
+    /// Drag and drop: `project` goes just after `target`, in its group.
+    func move(_ project: Project, after target: Project) {
+        guard target.id != project.id else { return }
+        projects.removeAll { $0.id == project.id }
+        project.groupID = target.groupID
+        let i = projects.firstIndex { $0.id == target.id }.map { $0 + 1 } ?? projects.count
+        projects.insert(project, at: i)
+        setNeedsSave()
+    }
+
+    /// Drag and drop of a group header: `group` goes just before (or after) `target`.
+    func moveGroup(_ group: ProjectGroup, before target: ProjectGroup, after: Bool = false) {
+        guard group.id != target.id, let from = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        let moved = groups.remove(at: from)
+        let to = groups.firstIndex { $0.id == target.id }.map { after ? $0 + 1 : $0 } ?? groups.count
+        groups.insert(moved, at: to)
+        setNeedsSave()
+    }
+
     // MARK: Groups
 
     @discardableResult

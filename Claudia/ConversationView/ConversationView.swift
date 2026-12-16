@@ -50,18 +50,20 @@ struct ConversationView: View {
             }
 
             if full {
-                // Docked: the status line, then the prompt across the window
-                // under a hairline, like a terminal's last line.
+                // The status line, then the composer (or the request card) as
+                // a box across the panel, set in from its edges by the panel's
+                // own margin from the window.
                 VStack(alignment: .leading, spacing: 0) {
                     StatusLine(conversation: conversation)
                         .padding(.horizontal, sideInset).padding(.bottom, 8)
-                    if let request = conversation.requests.first {
-                        RequestCard(conversation: conversation, request: request, projectName: projectName)
-                            .padding(.horizontal, sideInset).padding(.bottom, 16)
-                    } else {
-                        Rectangle().fill(Theme.hairline).frame(height: 0.5)
-                        Composer(conversation: conversation, docked: true)
+                    Group {
+                        if let request = conversation.requests.first {
+                            RequestCard(conversation: conversation, request: request, projectName: projectName)
+                        } else {
+                            Composer(conversation: conversation, docked: true)
+                        }
                     }
+                    .padding(.horizontal, Theme.panelInset).padding(.bottom, Theme.panelInset)
                 }
                 .padding(.top, 4)
             } else {
@@ -164,8 +166,7 @@ private struct StatusLine: View {
 /// and model menus, attach, and send (or stop, while Claude works).
 struct Composer: View {
     @ObservedObject var conversation: Conversation
-    /// Full width: no box; the prompt runs across the window's bottom, with
-    /// the terminal's margins, on a faintly raised band.
+    /// Full width: a box across the panel (the margins are the caller's).
     var docked = false
     @FocusState private var focused: Bool
     @State private var dropping = false
@@ -371,25 +372,18 @@ private struct ModelMenu: View {
     }
 }
 
-/// The composer's frame: a rounded field-coloured box in the column, or a
-/// docked band across the window (full width).
+/// The composer's frame: the same rounded field-coloured box in the column
+/// and full width; full width it spans the panel.
 private struct ComposerChrome: ViewModifier {
     let docked: Bool
     let dropping: Bool
 
     func body(content: Content) -> some View {
-        if docked {
-            content
-                // ❯ in line with the sent prompts' ❯ above it (20 margin + 12).
-                .padding(.top, 14).padding(.bottom, 12).padding(.leading, 32).padding(.trailing, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.field.opacity(0.55))
-                .overlay { if dropping { Rectangle().strokeBorder(Theme.accent, lineWidth: 1) } }
-        } else {
-            content
-                .padding(.top, 12).padding(.bottom, 8).padding(.leading, 14).padding(.trailing, 10)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping ? Theme.accent : Theme.hairline, lineWidth: dropping ? 1 : 0.5))
-        }
+        content
+            .padding(.top, 12).padding(.bottom, 8).padding(.leading, 14).padding(.trailing, 10)
+            .frame(maxWidth: docked ? .infinity : nil, alignment: .leading)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.panelRadius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.panelRadius)
+                .strokeBorder(dropping ? Theme.accent : Theme.hairline, lineWidth: dropping ? 1 : 0.5))
     }
 }

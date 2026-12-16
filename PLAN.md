@@ -327,8 +327,9 @@ events) so a second agent can be added later without touching the views.
    reply, quit, relaunch, resume. Decisions:
    - **Full-width conversations** (View menu, an experiment, 2026-12-16):
      the transcript spans the window with the terminal's 20 pt margins, and
-     the composer docks along the bottom on a faint band under a hairline,
-     its ❯ in line with the sent prompts'. Off by default: the 760 pt column.
+     the composer (or a request card) is a box across the panel, set in 8 pt
+     from its edges as the panel is from the window. Off by default: the
+     760 pt column.
    - **Composer hints** say what works: `⏎ send ⌥⏎ new line ⇧⇥ mode`. The
      canvas's `/ commands @ files` waits for autocomplete, not built yet.
    - **The mode** shows as a word left of the model menu, coloured by mode.

@@ -21,6 +21,12 @@ struct ProjectSwitcher: View {
     let actions: SwitcherActions
 
     @State private var highlighted: UUID?
+    /// The row a drag is over ("p-<id>" or "g-<id>"), and which half: the
+    /// drop goes above it or below it.
+    @State private var dropTarget: String?
+    @State private var dropBelow = false
+    /// Dragging reorders; not while filtering (the list is flat then).
+    private var canReorder: Bool { query.isEmpty }
     @FocusState private var filterFocused: Bool
 
     private var rows: [ProjectStore.Row] { store.rows(filter: state.switcherFilter) }
@@ -122,7 +128,13 @@ struct ProjectSwitcher: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowStyle())
+        .background(dropTarget == "g-\(g.id)" && draggingProject ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: dropBelow ? .bottom : .top) { if dropTarget == "g-\(g.id)" && !draggingProject { DropLine(below: dropBelow) } }
         .padding(.top, 4)
+        .modifier(Reorder(enabled: canReorder, payload: "group:\(g.id)", id: "g-\(g.id)", target: $dropTarget,
+                          below: $dropBelow, dragging: $dragging) { item, below in
+            dropOnGroup(item, g, below: below)
+        })
         .contextMenu {
             Button("Rename…") { actions.renameGroup(g) }
             Divider()
@@ -157,6 +169,11 @@ struct ProjectSwitcher: View {
         .buttonStyle(RowStyle(highlightsOnHover: !current && !lit))
         .onHover { if $0 { highlighted = p.id } }
         .help(p.path)
+        .overlay(alignment: dropBelow ? .bottom : .top) { if dropTarget == "p-\(p.id)" && draggingProject { DropLine(below: dropBelow) } }
+        .modifier(Reorder(enabled: canReorder, payload: "project:\(p.id)", id: "p-\(p.id)", target: $dropTarget,
+                          below: $dropBelow, dragging: $dragging) { item, below in
+            dropOnProject(item, p, below: below)
+        })
         .contextMenu {
             Button("Open in New Window") { actions.openInNewWindow(p) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
@@ -177,6 +194,47 @@ struct ProjectSwitcher: View {
             Divider()
             Button("Remove") { actions.remove(p) }
         }
+    }
+
+    // MARK: Drag and drop
+
+    /// What's being dragged ("project:<id>" or "group:<id>"), while it is.
+    @State private var dragging: String?
+    private var draggingProject: Bool { dragging?.hasPrefix("project:") ?? true }
+
+    private func project(from item: String) -> Project? {
+        guard item.hasPrefix("project:"), let id = UUID(uuidString: String(item.dropFirst(8))) else { return nil }
+        return store.project(id: id)
+    }
+
+    private func group(from item: String) -> ProjectGroup? {
+        guard item.hasPrefix("group:"), let id = UUID(uuidString: String(item.dropFirst(6))) else { return nil }
+        return store.group(id: id)
+    }
+
+    /// A project onto a project: above it (its top half) or below it (its
+    /// bottom half), in its group. So the end of a group is its last row's
+    /// bottom half.
+    private func dropOnProject(_ item: String, _ target: Project, below: Bool) -> Bool {
+        guard let p = project(from: item) else { return false }
+        withAnimation(.easeOut(duration: 0.15)) {
+            if below { store.move(p, after: target) } else { store.move(p, before: target, group: target.groupID) }
+        }
+        return true
+    }
+
+    /// A project onto a group's header: into the group, at its end. A group
+    /// onto a header: just above it.
+    private func dropOnGroup(_ item: String, _ target: ProjectGroup, below: Bool) -> Bool {
+        if let p = project(from: item) {
+            withAnimation(.easeOut(duration: 0.15)) { store.move(p, before: nil, group: target.id) }
+            return true
+        }
+        if let g = group(from: item) {
+            withAnimation(.easeOut(duration: 0.15)) { store.moveGroup(g, before: target, after: below) }
+            return true
+        }
+        return false
     }
 
     private func actionRow(symbol: String? = nil, folder: Color? = nil, title: String, shortcut: String? = nil,
@@ -234,5 +292,89 @@ nonisolated struct FolderGlyph: Shape {
         path.addQuadCurve(to: p(2.5, 12), control: p(2.5, 13))
         path.closeSubpath()
         return path
+    }
+}
+
+/// Where a dragged row will land: a short blue line on the row's top or
+/// bottom edge.
+private struct DropLine: View {
+    var below = false
+    var body: some View {
+        Capsule().fill(Theme.accent).frame(height: 2).padding(.horizontal, 8).offset(y: below ? 1.5 : -1.5)
+            .allowsHitTesting(false)
+    }
+}
+
+/// A row you can drag, and drop onto. Which half the pointer is over says
+/// whether the drop goes above or below it; `id` names the row for the
+/// marker; `drop` gets the dragged row's payload and the half.
+private struct Reorder: ViewModifier {
+    let enabled: Bool
+    let payload: String
+    let id: String
+    @Binding var target: String?
+    @Binding var below: Bool
+    @Binding var dragging: String?
+    let drop: (String, Bool) -> Bool
+    @State private var height: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .draggable(payload) {
+                    // What follows the pointer: the row's own look, small.
+                    content.frame(width: 220).background(Theme.field, in: RoundedRectangle(cornerRadius: 8))
+                        .onAppear { dragging = payload }
+                }
+                .onDrop(of: [.utf8PlainText, .plainText], delegate: RowDrop(id: id, payload: payload, height: height,
+                                                                            target: $target, below: $below,
+                                                                            dragging: $dragging, drop: drop))
+        } else {
+            content
+        }
+    }
+}
+
+private struct RowDrop: DropDelegate {
+    let id: String
+    let payload: String
+    let height: CGFloat
+    @Binding var target: String?
+    @Binding var below: Bool
+    @Binding var dragging: String?
+    let drop: (String, Bool) -> Bool
+
+    private func track(_ info: DropInfo) {
+        if target != id { target = id }
+        let lower = info.location.y > height / 2
+        if below != lower { below = lower }
+    }
+
+    func dropEntered(info: DropInfo) { track(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        track(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { if target == id { target = nil } }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let lower = info.location.y > height / 2
+        target = nil
+        guard let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first else { dragging = nil; return false }
+        nonisolated(unsafe) let drop = drop
+        let own = payload
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            let item = (object as? NSString).map { String($0) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let item, item != own { _ = drop(item, lower) }
+                }
+            }
+        }
+        dragging = nil
+        return true
     }
 }
