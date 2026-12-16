@@ -1,9 +1,9 @@
 import AppKit
 import Combine
 
-/// A tab in a project: a terminal, or a new tab that hasn't been given
-/// anything yet (where you choose a conversation or a terminal).
-final class Tab: ObservableObject, Identifiable {
+/// One pane of a tab: a terminal, a conversation, a diff, or a new pane
+/// that hasn't been given anything yet (where you choose).
+final class Pane: ObservableObject, Identifiable {
     enum Content {
         case new
         case terminal(TerminalSession)
@@ -30,11 +30,51 @@ final class Tab: ObservableObject, Identifiable {
         return nil
     }
 
-    /// Stops whatever runs in the tab.
+    var diffPath: String? {
+        if case .diff(let p) = content { return p }
+        return nil
+    }
+
+    /// Stops whatever runs in it.
     func terminate() {
         terminal?.terminate()
         if let c = conversation { Task { await c.stop() } }
     }
+}
+
+/// A tab in a project: one pane, or several split right and down (as in
+/// Rex). One is active: the tab is named after it, and the keyboard and
+/// ⌘W act on it. One can fill the tab for a while (maximised).
+final class Tab: ObservableObject, Identifiable {
+    typealias Content = Pane.Content
+
+    let id: UUID
+    @Published fileprivate(set) var panes: [Pane]
+    @Published fileprivate(set) var layout: PaneLayout
+    @Published fileprivate(set) var activePaneID: UUID
+    @Published fileprivate(set) var zoomedPaneID: UUID?
+
+    init(id: UUID = UUID(), pane: Pane = Pane()) {
+        self.id = id
+        panes = [pane]
+        layout = .pane(pane.id)
+        activePaneID = pane.id
+    }
+
+    var activePane: Pane { panes.first { $0.id == activePaneID } ?? panes[0] }
+    func pane(_ id: UUID) -> Pane? { panes.first { $0.id == id } }
+    var isSplit: Bool { panes.count > 1 }
+
+    /// The active pane's: what the tab shows in the title bar.
+    var content: Content { activePane.content }
+    var terminal: TerminalSession? { activePane.terminal }
+    var conversation: Conversation? { activePane.conversation }
+
+    var hasRunningProcess: Bool { panes.contains { $0.terminal?.hasRunningProcess == true } }
+    var hasWorkingConversation: Bool { panes.contains { $0.conversation?.phase == .working } }
+
+    /// Stops whatever runs in its panes.
+    func terminate() { panes.forEach { $0.terminate() } }
 }
 
 /// A folder you work in, with its tabs. Its tabs belong to it, not to a
@@ -63,26 +103,24 @@ final class Project: ObservableObject, Identifiable {
     /// Its git status for the Git button and popover, read when first asked for.
     private(set) lazy var git = GitChanges(folder: path)
 
-    /// Shows another file's diff in a diff tab (its ↑↓ buttons).
-    func showDiff(_ file: String, in tab: Tab) {
-        if let other = tabs.first(where: { $0.id != tab.id && { if case .diff(let p) = $0.content { p == file } else { false } }($0) }) {
-            selectedTabID = other.id
-        } else {
-            setContent(.diff(file), of: tab)
-        }
+    /// Shows another file's diff in a diff pane (its ↑↓ buttons).
+    func showDiff(_ file: String, in pane: Pane, of tab: Tab) {
+        setContent(.diff(file), of: pane, in: tab)
     }
 
-    /// Shows `file`'s diff: its tab if open, else a new one.
+    /// Shows `file`'s diff: a pane already showing it, else a new tab.
     func openDiff(_ file: String) {
-        if let tab = tabs.first(where: { if case .diff(let p) = $0.content { p == file } else { false } }) {
+        if let tab = tabs.first(where: { $0.panes.contains { $0.diffPath == file } }),
+           let pane = tab.panes.first(where: { $0.diffPath == file }) {
             selectedTabID = tab.id
+            focus(pane, in: tab)
         } else {
             addTab(.diff(file))
         }
     }
 
-    var hasRunningProcess: Bool { tabs.contains { $0.terminal?.hasRunningProcess == true } }
-    var hasWorkingConversation: Bool { tabs.contains { $0.conversation?.phase == .working } }
+    var hasRunningProcess: Bool { tabs.contains(where: \.hasRunningProcess) }
+    var hasWorkingConversation: Bool { tabs.contains(where: \.hasWorkingConversation) }
 
     // MARK: Tabs
 
@@ -92,23 +130,25 @@ final class Project: ObservableObject, Identifiable {
         let tab = Tab()
         let at = selectedIndex.map { $0 + 1 } ?? tabs.count
         tabs.insert(tab, at: at)
-        setContent(content, of: tab)
+        setContent(content, of: tab.activePane, in: tab)
         if select { selectedTabID = tab.id }
         return tab
     }
 
-    /// Turns a tab into a terminal in `directory` (the project's folder by default).
-    func openTerminal(in tab: Tab, directory: String? = nil) {
+    /// Turns a pane (the tab's active one by default) into a terminal in
+    /// `directory` (the project's folder by default).
+    func openTerminal(in tab: Tab, pane: Pane? = nil, directory: String? = nil) {
         let session = TerminalSession(cwd: directory ?? path)
         session.onPage = true
-        setContent(.terminal(session), of: tab)
+        setContent(.terminal(session), of: pane ?? tab.activePane, in: tab)
     }
 
-    /// Turns a tab into a conversation (a resumed one with `sessionID`).
-    func openConversation(in tab: Tab, sessionID: String? = nil, model: String? = nil, title: String? = nil,
+    /// Turns a pane (the tab's active one by default) into a conversation
+    /// (a resumed one with `sessionID`).
+    func openConversation(in tab: Tab, pane: Pane? = nil, sessionID: String? = nil, model: String? = nil, title: String? = nil,
                           fork: Conversation.ForkSource? = nil) {
         setContent(.conversation(Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title,
-                                              forkSource: sessionID == nil ? fork : nil)), of: tab)
+                                              forkSource: sessionID == nil ? fork : nil)), of: pane ?? tab.activePane, in: tab)
     }
 
     /// "Fork from here": a new tab after `tab` with the conversation up to
@@ -121,16 +161,71 @@ final class Project: ObservableObject, Identifiable {
         openConversation(in: new, model: conversation.pickedModel, title: "\(conversation.displayTitle) (fork)", fork: source)
     }
 
-    private func setContent(_ content: Tab.Content, of tab: Tab) {
+    private func setContent(_ content: Tab.Content, of pane: Pane, in tab: Tab) {
         objectWillChange.send()
-        tab.content = content
+        tab.objectWillChange.send()
+        pane.content = content
         if case .terminal(let session) = content {
-            // The shell exiting closes its tab.
-            session.onExit = { [weak self, weak tab] in
-                guard let self, let tab else { return }
-                self.close(tab, terminate: false)
+            // The shell exiting closes its pane (and the tab, if it was the last).
+            session.onExit = { [weak self, weak tab, weak pane] in
+                guard let self, let tab, let pane else { return }
+                self.closePane(pane, in: tab, terminate: false)
             }
         }
+    }
+
+    // MARK: Panes
+
+    /// Splits the tab's active pane: a new pane (the chooser) to its right
+    /// or below it, active.
+    @discardableResult
+    func split(_ tab: Tab, axis: PaneLayout.Axis) -> Pane {
+        objectWillChange.send()
+        let pane = Pane()
+        tab.panes.append(pane)
+        tab.layout = tab.layout.splitting(tab.activePaneID, axis: axis, new: pane.id)
+        tab.zoomedPaneID = nil
+        tab.activePaneID = pane.id
+        return pane
+    }
+
+    /// Closes a pane; the last one closes its tab.
+    func closePane(_ pane: Pane, in tab: Tab, terminate: Bool = true) {
+        guard tab.panes.contains(where: { $0.id == pane.id }) else { return }
+        guard tab.isSplit, let layout = tab.layout.removing(pane.id) else { close(tab, terminate: terminate); return }
+        objectWillChange.send()
+        if terminate { pane.terminate() }
+        let order = tab.layout.paneIDs
+        tab.panes.removeAll { $0.id == pane.id }
+        tab.layout = layout
+        if tab.zoomedPaneID == pane.id { tab.zoomedPaneID = nil }
+        if tab.activePaneID == pane.id {
+            // The one before it, else the one after.
+            let i = order.firstIndex(of: pane.id) ?? 0
+            let rest = layout.paneIDs
+            tab.activePaneID = order[..<i].last(where: rest.contains) ?? rest.first ?? tab.panes[0].id
+        }
+    }
+
+    func focus(_ pane: Pane, in tab: Tab) {
+        guard tab.activePaneID != pane.id, tab.panes.contains(where: { $0.id == pane.id }) else { return }
+        objectWillChange.send()
+        tab.activePaneID = pane.id
+        if tab.zoomedPaneID != nil { tab.zoomedPaneID = pane.id }
+    }
+
+    /// The active pane fills the tab, or back to the split.
+    func toggleZoom(_ tab: Tab) {
+        guard tab.isSplit else { return }
+        objectWillChange.send()
+        tab.zoomedPaneID = tab.zoomedPaneID == nil ? tab.activePaneID : nil
+    }
+
+    /// A divider dragged. Not published while dragging (the panes are laid
+    /// out directly); `done` saves.
+    func setRatio(_ ratio: CGFloat, of split: UUID, in tab: Tab, done: Bool) {
+        tab.layout = tab.layout.settingRatio(ratio, of: split)
+        if done { objectWillChange.send() }
     }
 
     func select(_ tab: Tab) {
@@ -197,33 +292,73 @@ final class Project: ObservableObject, Identifiable {
         var forkFrom: String?
         var forkAt: String?
         var forkTitle: String?
+        /// A split tab: its panes (each saved as a tab is), how they're
+        /// laid out, and which is active. Absent for one pane (as before).
+        var panes: [SavedTab]?
+        var layout: PaneLayout.Saved?
+        var activePane: Int?
+    }
+
+    /// A pane as saved. A diff isn't kept: a split's diff pane comes back
+    /// as a new pane.
+    private static func savedPane(_ pane: Pane) -> SavedTab {
+        switch pane.content {
+        case .new, .diff: SavedTab(kind: "new")
+        case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
+        case .conversation(let c):
+            SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title,
+                     forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
+        }
+    }
+
+    private static func savedTab(_ tab: Tab) -> SavedTab? {
+        guard tab.isSplit else {
+            // A lone diff tab is a view of the moment: not kept.
+            return tab.activePane.diffPath == nil ? savedPane(tab.activePane) : nil
+        }
+        let order = tab.layout.paneIDs
+        var s = savedPane(tab.activePane)
+        let panes = order.compactMap(tab.pane)
+        s.panes = panes.map(savedPane)
+        s.layout = tab.layout.saved { order.firstIndex(of: $0) ?? 0 }
+        s.activePane = order.firstIndex(of: tab.activePaneID)
+        return s
+    }
+
+    /// Sets a restored pane's content.
+    private func restore(_ s: SavedTab, into pane: Pane, of tab: Tab) {
+        if s.kind == "terminal" { openTerminal(in: tab, pane: pane, directory: s.directory) }
+        if s.kind == "conversation" {
+            let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
+            openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork)
+        }
     }
 
     var saved: Saved {
         Saved(id: id, name: name, path: path, groupID: groupID,
-              // Diff tabs are views of the moment: not kept.
-              tabs: tabs.compactMap { tab in
-                  switch tab.content {
-                  case .diff: nil
-                  case .new: SavedTab(kind: "new")
-                  case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
-                  case .conversation(let c):
-                      SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title,
-                               forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
-                  }
-              },
-              selectedTab: selectedIndex.map { i in tabs[..<i].filter { if case .diff = $0.content { false } else { true } }.count })
+              tabs: tabs.compactMap(Self.savedTab),
+              selectedTab: selectedIndex.map { i in tabs[..<i].filter { Self.savedTab($0) != nil }.count })
     }
 
     convenience init(saved: Saved) {
         self.init(id: saved.id, path: saved.path, name: saved.name, groupID: saved.groupID)
         for s in saved.tabs {
             let tab = addTab(select: false)
-            if s.kind == "terminal" { openTerminal(in: tab, directory: s.directory) }
-            if s.kind == "conversation" {
-                let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
-                openConversation(in: tab, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork)
+            guard let saved = s.panes, saved.count > 1, let savedLayout = s.layout else {
+                restore(s, into: tab.activePane, of: tab)
+                continue
             }
+            // A split tab: its panes, then their layout.
+            var panes = [tab.activePane]
+            for _ in saved.dropFirst() { panes.append(Pane()) }
+            guard let layout = PaneLayout(saved: savedLayout, panes: panes.map(\.id)) else {
+                restore(s, into: tab.activePane, of: tab)
+                continue
+            }
+            tab.panes = panes
+            tab.layout = layout
+            for (p, ps) in zip(panes, saved) { restore(ps, into: p, of: tab) }
+            if let a = s.activePane, panes.indices.contains(a) { tab.activePaneID = panes[a].id }
         }
         if tabs.isEmpty { addTab(select: false) }
         let i = min(max(saved.selectedTab ?? 0, 0), tabs.count - 1)

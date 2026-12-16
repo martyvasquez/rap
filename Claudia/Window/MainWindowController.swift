@@ -11,8 +11,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let panel = ContentPanel()
     private var projectWatch: AnyCancellable?
     private var cancellables: Set<AnyCancellable> = []
-    /// Hosting views for tabs that show SwiftUI (new tabs), by tab.
+    /// Each pane's content view (SwiftUI ones; a terminal keeps its own), by pane.
     private var hosted: [UUID: NSView] = [:]
+    /// Each pane's box (header and content), by pane.
+    private var boxes: [UUID: PaneBox] = [:]
+    /// Each tab's panes view, by tab.
+    private var tabViews: [UUID: TabPanesView] = [:]
+    private var welcome: NSView?
+    private var clickMonitor: Any?
     var onClose: ((MainWindowController) -> Void)?
 
     init(project: Project?, frame: NSRect?) {
@@ -54,6 +60,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             window.center()
         }
         installTitleBar()
+        installClickFocus()
 
         state.$project
             .sink { [weak self] p in self?.watch(p) }
@@ -115,73 +122,136 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.refresh() }
     }
 
-    /// Puts the selected tab's view in the panel.
+    /// Puts the selected tab's panes in the panel.
     func refresh() {
         guard let window else { return }
-        let project = state.project
-        let view: NSView
-        var focus: NSView?
-        if let project, let tab = project.selectedTab {
-            switch tab.content {
-            case .new:
-                view = hosted[tab.id] ?? NewTabHostingView(rootView: NewTabView(
-                    projectName: project.name,
-                    openConversation: { [weak self, weak tab] in
-                        guard let self, let tab else { return }
-                        self.state.project?.openConversation(in: tab)
-                    },
-                    openTerminal: { [weak self, weak tab] in
-                        guard let self, let tab else { return }
-                        self.state.project?.openTerminal(in: tab)
-                    }))
-                hosted[tab.id] = view
-                focus = view
-            case .conversation(let conversation):
-                // A tab that was a new tab before keeps its id: replace its view.
-                if let existing = hosted[tab.id] as? NSHostingView<ConversationView> {
-                    view = existing
-                } else {
-                    view = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name) {
-                        [weak project, weak conversation, weak tab] item in
-                        guard let project, let conversation, let tab else { return }
-                        project.fork(conversation, at: item, after: tab)
-                    })
-                    hosted[tab.id] = view
-                }
-                focus = view
-            case .diff(let path):
-                if let existing = hosted[tab.id] as? NSHostingView<DiffTabView>, existing.rootView.path == path {
-                    view = existing
-                } else {
-                    view = NSHostingView(rootView: DiffTabView(git: project.git, path: path) { [weak project, weak tab] other in
-                        guard let project, let tab else { return }
-                        project.showDiff(other, in: tab)
-                    })
-                    hosted[tab.id] = view
-                }
-            case .terminal(let session):
-                hosted[tab.id] = nil
-                view = session.view
-                focus = session.terminalView
-            }
-        } else if project == nil {
-            view = hosted[Self.welcomeID] ?? NSHostingView(rootView: WelcomeView { [weak self] in self?.newProject() })
-            hosted[Self.welcomeID] = view
-        } else {
+        guard let project = state.project else {
+            let view = welcome ?? NSHostingView(rootView: WelcomeView { [weak self] in self?.newProject() })
+            welcome = view
+            panel.boxed = true
+            panel.show(view)
+            window.title = "Claudia"
             return
         }
-        // Forget hosting views of tabs that are gone.
-        let live = Set(project?.tabs.map(\.id) ?? []).union([Self.welcomeID])
-        hosted = hosted.filter { live.contains($0.key) }
+        guard let tab = project.selectedTab else { return }
+        let tabView = tabViews[tab.id] ?? {
+            let v = TabPanesView()
+            v.onRatio = { [weak project, weak tab] split, ratio, done in
+                guard let project, let tab else { return }
+                project.setRatio(ratio, of: split, in: tab, done: done)
+            }
+            return v
+        }()
+        tabViews[tab.id] = tabView
+        tabView.update(layout: tab.layout, zoomed: tab.zoomedPaneID, active: tab.activePaneID) { id in
+            self.box(for: tab.pane(id)!, in: tab, project: project)
+        }
+        // Forget the views of tabs and panes that are gone.
+        let liveTabs = Set(project.tabs.map(\.id))
+        tabViews = tabViews.filter { liveTabs.contains($0.key) || $0.key == tab.id }
+        let livePanes = Set(project.tabs.flatMap(\.panes).map(\.id))
+        boxes = boxes.filter { livePanes.contains($0.key) }
+        hosted = hosted.filter { livePanes.contains($0.key) }
 
-        if panel.show(view), let focus, !FloatingPanel.shared.isOpen {
+        panel.boxed = false
+        let changed = panel.show(tabView)
+        // The keyboard to the active pane: when the tab or the active pane changed.
+        let focusKey = "\(tab.id)/\(tab.activePaneID)/\(tab.zoomedPaneID?.uuidString ?? "")/\(String(describing: tab.content))"
+        if (changed || focusKey != lastFocusKey), !FloatingPanel.shared.isOpen,
+           let focus = focusView(for: tab.activePane) {
             window.makeFirstResponder(focus)
         }
-        window.title = [project?.name, project?.selectedTab.flatMap(tabTitle)].compactMap { $0 }.joined(separator: " — ")
-        if window.title.isEmpty { window.title = "Claudia" }
+        lastFocusKey = focusKey
+        window.title = [project.name, tabTitle(tab)].compactMap { $0 }.joined(separator: " — ")
     }
 
-    private static let welcomeID = UUID()
+    private var lastFocusKey = ""
+
+    /// A pane's box, made once; its content view swapped in when its content changes.
+    private func box(for pane: Pane, in tab: Tab, project: Project) -> PaneBox {
+        let box = boxes[pane.id] ?? {
+            let actions = PaneActions(
+                splitRight: { [weak self, weak tab] in if let tab { self?.focusAndSplit(tab, pane, .horizontal) } },
+                splitDown: { [weak self, weak tab] in if let tab { self?.focusAndSplit(tab, pane, .vertical) } },
+                toggleZoom: { [weak project, weak tab] in
+                    guard let project, let tab else { return }
+                    project.focus(pane, in: tab)
+                    project.toggleZoom(tab)
+                },
+                close: { [weak self, weak tab] in if let tab { self?.close(pane, in: tab) } },
+                focus: { [weak project, weak tab] in if let project, let tab { project.focus(pane, in: tab) } })
+            return PaneBox(header: PaneHeader(tab: tab, pane: pane, actions: actions))
+        }()
+        boxes[pane.id] = box
+        box.setBody(body(for: pane, in: tab, project: project))
+        return box
+    }
+
+    private func focusAndSplit(_ tab: Tab, _ pane: Pane, _ axis: PaneLayout.Axis) {
+        guard let project = state.project else { return }
+        project.focus(pane, in: tab)
+        project.split(tab, axis: axis)
+    }
+
+    /// A pane's content view: the chooser, a conversation, a diff, a terminal.
+    private func body(for pane: Pane, in tab: Tab, project: Project) -> NSView {
+        switch pane.content {
+        case .new:
+            if let v = hosted[pane.id] as? NewTabHostingView { return v }
+            let v = NewTabHostingView(rootView: NewTabView(
+                projectName: project.name,
+                isPane: tab.isSplit,
+                openConversation: { [weak project, weak tab, weak pane] in
+                    guard let project, let tab, let pane else { return }
+                    project.openConversation(in: tab, pane: pane)
+                },
+                openTerminal: { [weak project, weak tab, weak pane] in
+                    guard let project, let tab, let pane else { return }
+                    project.openTerminal(in: tab, pane: pane)
+                }))
+            hosted[pane.id] = v
+            return v
+        case .conversation(let conversation):
+            if let v = hosted[pane.id] as? NSHostingView<ConversationView> { return v }
+            let v = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name) {
+                [weak project, weak conversation, weak tab] item in
+                guard let project, let conversation, let tab else { return }
+                project.fork(conversation, at: item, after: tab)
+            })
+            hosted[pane.id] = v
+            return v
+        case .diff(let path):
+            if let v = hosted[pane.id] as? NSHostingView<DiffTabView>, v.rootView.path == path { return v }
+            let v = NSHostingView(rootView: DiffTabView(git: project.git, path: path) { [weak project, weak tab, weak pane] other in
+                guard let project, let tab, let pane else { return }
+                project.showDiff(other, in: pane, of: tab)
+            })
+            hosted[pane.id] = v
+            return v
+        case .terminal(let session):
+            hosted[pane.id] = nil
+            return session.view
+        }
+    }
+
+    /// Where a pane takes the keyboard.
+    private func focusView(for pane: Pane) -> NSView? {
+        switch pane.content {
+        case .terminal(let s): s.terminalView
+        case .diff: nil
+        default: hosted[pane.id]
+        }
+    }
+
+    /// A click in a pane makes it the active one.
+    private func installClickFocus() {
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            guard let self, e.window === self.window, let project = self.state.project, let tab = project.selectedTab,
+                  let id = self.tabViews[tab.id]?.pane(at: e.locationInWindow), let pane = tab.pane(id) else { return e }
+            project.focus(pane, in: tab)
+            return e
+        }
+    }
 
     private func tabTitle(_ tab: Tab) -> String? {
         switch tab.content {
@@ -210,38 +280,62 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         project.openTerminal(in: tab)
     }
 
+    /// ⌘W: the active pane; its tab when it's the last.
     func closeSelectedTab() {
         guard let tab = state.project?.selectedTab else { return }
-        close(tab)
+        if tab.isSplit { close(tab.activePane, in: tab) } else { close(tab) }
     }
 
-    /// Closes a tab, asking first if a program is running in it.
+    /// Closes a tab, asking first if Claude works or a program runs in it.
     func close(_ tab: Tab) {
         guard let project = state.project else { return }
-        if case .new = tab.content, project.tabs.count == 1 { NSSound.beep(); return }
-        if let c = tab.conversation, c.phase == .working, let window {
-            let alert = NSAlert()
-            alert.messageText = "Close this conversation?"
+        if !tab.isSplit, case .new = tab.content, project.tabs.count == 1 { NSSound.beep(); return }
+        confirmClosing(tab.panes, what: "tab") { project.close(tab) }
+    }
+
+    /// Closes a pane (its tab, if it's the last), asking first as for a tab.
+    func close(_ pane: Pane, in tab: Tab) {
+        guard let project = state.project else { return }
+        guard tab.isSplit else { close(tab); return }
+        confirmClosing([pane], what: "pane") { project.closePane(pane, in: tab) }
+    }
+
+    private func confirmClosing(_ panes: [Pane], what: String, then close: @escaping () -> Void) {
+        guard let window else { close(); return }
+        let alert = NSAlert()
+        if panes.contains(where: { $0.conversation?.phase == .working }) {
+            alert.messageText = what == "tab" && panes.count == 1 ? "Close this conversation?" : "Close this \(what)?"
             alert.informativeText = "Claude is still working in it. Closing stops it; the conversation is saved and can be resumed."
-            alert.addButton(withTitle: "Close")
-            alert.addButton(withTitle: "Cancel")
-            alert.beginSheetModal(for: window) { response in
-                if response == .alertFirstButtonReturn { project.close(tab) }
-            }
-            return
-        }
-        if let session = tab.terminal, session.hasRunningProcess, let window {
-            let alert = NSAlert()
-            alert.messageText = "Close this tab?"
+        } else if let session = panes.compactMap(\.terminal).first(where: \.hasRunningProcess) {
+            alert.messageText = "Close this \(what)?"
             alert.informativeText = "\(session.program ?? "A program") is still running in it."
-            alert.addButton(withTitle: "Close")
-            alert.addButton(withTitle: "Cancel")
-            alert.beginSheetModal(for: window) { response in
-                if response == .alertFirstButtonReturn { project.close(tab) }
-            }
+        } else {
+            close()
             return
         }
-        project.close(tab)
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { close() } }
+    }
+
+    // MARK: Panes (⌘D, ⇧⌘D, ⇧⌘↩, ⌥⌘ arrows)
+
+    func splitActivePane(_ axis: PaneLayout.Axis) {
+        guard let project = state.project, let tab = project.selectedTab else { return }
+        project.split(tab, axis: axis)
+    }
+
+    func toggleZoom() {
+        guard let project = state.project, let tab = project.selectedTab, tab.isSplit else { NSSound.beep(); return }
+        project.toggleZoom(tab)
+    }
+
+    func focusPane(_ direction: PaneLayout.Direction) {
+        guard let project = state.project, let tab = project.selectedTab,
+              let size = tabViews[tab.id]?.bounds,
+              let next = tab.layout.neighbour(of: tab.activePaneID, toward: direction, in: size), let pane = tab.pane(next)
+        else { NSSound.beep(); return }
+        project.focus(pane, in: tab)
     }
 
     func selectTab(number n: Int) { state.project?.selectTab(number: n) }
@@ -411,13 +505,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 final class ContentPanel: NSView {
     private(set) var current: NSView?
 
+    /// The page-coloured rounded box around what it shows (the welcome
+    /// view); off for a tab, whose panes are boxes of their own.
+    var boxed = true {
+        didSet {
+            layer?.backgroundColor = boxed ? Theme.NS.page.cgColor : NSColor.clear.cgColor
+            layer?.borderWidth = boxed ? 0.5 : 0
+        }
+    }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = Theme.NS.page.cgColor
         layer?.cornerRadius = Theme.panelRadius
         layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
         layer?.borderWidth = 0.5
         layer?.borderColor = Theme.NS.panelBorder.cgColor
     }
@@ -441,7 +543,6 @@ final class ContentPanel: NSView {
         return true
     }
 }
-
 /// A one-line text prompt.
 enum Prompt {
     static func text(_ title: String, initial: String = "", placeholder: String = "") -> String? {

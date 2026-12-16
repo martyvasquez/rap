@@ -5,12 +5,14 @@ import SwiftUI
 /// conversation, t opens a terminal.
 struct NewTabView: View {
     let projectName: String
+    /// In a split: "New pane in…".
+    var isPane = false
     let openConversation: () -> Void
     let openTerminal: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("New tab in \(projectName)").foregroundStyle(Theme.faint)
+            Text("New \(isPane ? "pane" : "tab") in \(projectName)").foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 4) {
                 choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true, action: openConversation)
                 choice(mark: ">_", title: "Open a terminal", note: "t", enabled: true, action: openTerminal)

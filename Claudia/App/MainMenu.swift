@@ -44,6 +44,17 @@ enum MainMenu {
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ]))
 
+        main.addItem(submenu: NSMenu(title: "Pane", items: [
+            item("Split Right", #selector(AppDelegate.splitRight(_:)), "d"),
+            item("Split Down", #selector(AppDelegate.splitDown(_:)), "D"),
+            item("Maximize Pane", #selector(AppDelegate.toggleZoomPane(_:)), "\r", [.command, .shift]),
+            .separator(),
+            item("Select Pane Left", #selector(AppDelegate.focusPaneLeft(_:)), String(UnicodeScalar(NSLeftArrowFunctionKey)!), [.command, .option]),
+            item("Select Pane Right", #selector(AppDelegate.focusPaneRight(_:)), String(UnicodeScalar(NSRightArrowFunctionKey)!), [.command, .option]),
+            item("Select Pane Above", #selector(AppDelegate.focusPaneUp(_:)), String(UnicodeScalar(NSUpArrowFunctionKey)!), [.command, .option]),
+            item("Select Pane Below", #selector(AppDelegate.focusPaneDown(_:)), String(UnicodeScalar(NSDownArrowFunctionKey)!), [.command, .option]),
+        ]))
+
         let window = NSMenu(title: "Window", items: [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),

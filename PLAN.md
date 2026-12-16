@@ -400,6 +400,28 @@ events) so a second agent can be added later without touching the views.
    - **Open in the default app and Show in Finder** on a diff tab's bar and
      a changed file's right-click menu in the Git popover.
 
+## Panes (experiment, `panes` branch)
+
+Each tab holds panes, as in Rex. Built so far (step 1):
+- **Split right ⌘D, split down ⇧⌘D**: the new pane opens the chooser
+  (⏎ conversation, t terminal). A tab's layout is a tree of splits
+  (`PaneLayout`, tested), each pane its own rounded box 8 pt apart, the
+  gaps draggable.
+- **A header on every pane**: icon and title (`zsh ~/path`, the
+  conversation's name); on the active pane, split right, split down,
+  maximise (split tabs) and close, each tooltip with its key.
+- **Maximise ⇧⌘↩**: the active pane fills the tab; again to restore.
+- **⌘W** closes the active pane, then the tab. **⌥⌘ arrows** move between
+  panes; a click makes a pane active.
+- A conversation in a narrow pane takes the full-width layout.
+- Split tabs are saved and come back on relaunch; old saved tabs load as
+  one pane.
+- The branch builds as "Claudia Panes" (own bundle ID and state) into
+  `build/DerivedData-panes`; put the name back before merging.
+
+Step 2, float: a pane as a card over the tab (move, resize, stacking),
+minimised to a capsule in the tab's bottom-right corner.
+
 ## Testing
 
 - **Recorded replays from milestone 2.** Record real `claude` sessions as

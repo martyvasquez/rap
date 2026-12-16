@@ -79,6 +79,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -ClaudiaDebugPanes "right,terminal,down,conversation": pane steps on
+        // the front tab, half a second apart (right, down, terminal,
+        // conversation, zoom, left, up, close).
+        if let steps = UserDefaults.standard.string(forKey: "ClaudiaDebugPanes") {
+            for (i, step) in steps.split(separator: ",").enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i) * 0.5) {
+                    guard let w = self.current, let p = w.state.project, let tab = p.selectedTab else { return }
+                    switch step {
+                    case "right": w.splitActivePane(.horizontal)
+                    case "down": w.splitActivePane(.vertical)
+                    case "terminal": p.openTerminal(in: tab)
+                    case "conversation": p.openConversation(in: tab)
+                    case "zoom": w.toggleZoom()
+                    case "left": w.focusPane(.left)
+                    case "up": w.focusPane(.up)
+                    case "close": w.closeSelectedTab()
+                    default: break
+                    }
+                }
+            }
+        }
+        // -ClaudiaDebugSnapshot /path.png [-ClaudiaDebugSnapshotDelay 4]: the
+        // front window's views drawn to an image (no screen capture needed).
+        if let path = UserDefaults.standard.string(forKey: "ClaudiaDebugSnapshot") {
+            let delay = UserDefaults.standard.double(forKey: "ClaudiaDebugSnapshotDelay")
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
+                guard let view = self.current?.window?.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
         // -ClaudiaDebugQuotes YES: quotes in the open conversation's composer,
         // and a sent prompt with quotes (shown only, not sent).
         if UserDefaults.standard.bool(forKey: "ClaudiaDebugQuotes") {
@@ -146,9 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.save()
         // Claude Code first, all at once (close input, then signals), so
         // quitting waits at most a few seconds however many tabs there are.
-        let sessions = store.projects.flatMap(\.tabs).compactMap { $0.conversation?.claudeCodeSession }
-        ClaudeCodeSession.stopAll(sessions)
-        for p in store.projects { p.tabs.forEach { $0.terminal?.terminate() } }
+        let panes = store.projects.flatMap(\.tabs).flatMap(\.panes)
+        ClaudeCodeSession.stopAll(panes.compactMap { $0.conversation?.claudeCodeSession })
+        panes.forEach { $0.terminal?.terminate() }
     }
 
     // MARK: Windows
@@ -257,6 +289,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSwitcher(_ sender: Any?) { current?.toggleSwitcher() }
     @objc func showGit(_ sender: Any?) { current?.toggleGit() }
 
+    @objc func splitRight(_ sender: Any?) { current?.splitActivePane(.horizontal) }
+    @objc func splitDown(_ sender: Any?) { current?.splitActivePane(.vertical) }
+    @objc func toggleZoomPane(_ sender: Any?) { current?.toggleZoom() }
+    @objc func focusPaneLeft(_ sender: Any?) { current?.focusPane(.left) }
+    @objc func focusPaneRight(_ sender: Any?) { current?.focusPane(.right) }
+    @objc func focusPaneUp(_ sender: Any?) { current?.focusPane(.up) }
+    @objc func focusPaneDown(_ sender: Any?) { current?.focusPane(.down) }
+
     @objc func toggleFullWidthConversations(_ sender: Any?) {
         Appearance.shared.fullWidthConversations.toggle()
     }
@@ -264,6 +304,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleFullWidthConversations(_:)) {
             item.state = Appearance.shared.fullWidthConversations ? .on : .off
+        }
+        let tab = current?.state.project?.selectedTab
+        if item.action == #selector(closeTab(_:)) {
+            item.title = tab?.isSplit == true ? "Close Pane" : "Close Tab"
+        }
+        if item.action == #selector(toggleZoomPane(_:)) {
+            item.title = tab?.zoomedPaneID != nil ? "Restore Pane" : "Maximize Pane"
+            return tab?.isSplit == true
+        }
+        if [#selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)), #selector(focusPaneUp(_:)),
+            #selector(focusPaneDown(_:))].contains(item.action) {
+            return tab?.isSplit == true
         }
         return true
     }

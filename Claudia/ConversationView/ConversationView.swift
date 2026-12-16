@@ -10,8 +10,10 @@ struct ConversationView: View {
     let projectName: String
     var fork: ((ConversationItem) -> Void)? = nil
     @ObservedObject private var appearance = Appearance.shared
+    @State private var width: CGFloat = 10_000
 
-    private var full: Bool { appearance.fullWidthConversations }
+    /// Full width when chosen, and when the pane is too narrow for the column.
+    private var full: Bool { appearance.fullWidthConversations || width < Theme.column + 80 }
     /// The terminal's side margins, full width; the column's, otherwise.
     private var sideInset: CGFloat { full ? 20 : 40 }
 
@@ -83,6 +85,7 @@ struct ConversationView: View {
             }
         }
         .background(Theme.page)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
         .environment(\.forkAction, fork)
     }
