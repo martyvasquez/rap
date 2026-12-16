@@ -10,7 +10,10 @@ extension GitChanges {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard busy == nil, let root, !text.isEmpty, !files.isEmpty else { return }
         let needsUpstream = upstream == nil
-        run(push ? "Committing and pushing…" : "Committing…", done: done) {
+        run(push ? "Committing and pushing…" : "Committing…", done: { [weak self] ok in
+            if ok { self?.message = ""; self?.messageIsDraft = false; self?.draftedFor = nil }
+            done(ok)
+        }) {
             let add = Self.git(["add", "-A"], in: root)
             guard add.status == 0 else { return add }
             // Hooks (a formatter, tests) can take a while.

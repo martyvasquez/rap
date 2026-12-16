@@ -105,8 +105,20 @@ final class Project: ObservableObject, Identifiable {
     }
 
     /// Turns a tab into a conversation (a resumed one with `sessionID`).
-    func openConversation(in tab: Tab, sessionID: String? = nil, model: String? = nil, title: String? = nil) {
-        setContent(.conversation(Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title)), of: tab)
+    func openConversation(in tab: Tab, sessionID: String? = nil, model: String? = nil, title: String? = nil,
+                          fork: Conversation.ForkSource? = nil) {
+        setContent(.conversation(Conversation(cwd: path, sessionID: sessionID, pickedModel: model, title: title,
+                                              forkSource: sessionID == nil ? fork : nil)), of: tab)
+    }
+
+    /// "Fork from here": a new tab after `tab` with the conversation up to
+    /// `item` (a turn's last reply); its first prompt starts the fork.
+    func fork(_ conversation: Conversation, at item: ConversationItem, after tab: Tab) {
+        guard let session = conversation.sessionID, let entry = item.entryUUID else { return }
+        select(tab)
+        let new = addTab()
+        let source = Conversation.ForkSource(sessionID: session, entryUUID: entry, title: conversation.displayTitle)
+        openConversation(in: new, model: conversation.pickedModel, title: "\(conversation.displayTitle) (fork)", fork: source)
     }
 
     private func setContent(_ content: Tab.Content, of tab: Tab) {
@@ -181,6 +193,10 @@ final class Project: ObservableObject, Identifiable {
         var sessionID: String?
         var model: String?
         var title: String?
+        /// A fork not started yet: where it forks from.
+        var forkFrom: String?
+        var forkAt: String?
+        var forkTitle: String?
     }
 
     var saved: Saved {
@@ -192,7 +208,8 @@ final class Project: ObservableObject, Identifiable {
                   case .new: SavedTab(kind: "new")
                   case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory)
                   case .conversation(let c):
-                      SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title)
+                      SavedTab(kind: "conversation", sessionID: c.sessionID, model: c.pickedModel, title: c.title,
+                               forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
                   }
               },
               selectedTab: selectedIndex.map { i in tabs[..<i].filter { if case .diff = $0.content { false } else { true } }.count })
@@ -203,7 +220,10 @@ final class Project: ObservableObject, Identifiable {
         for s in saved.tabs {
             let tab = addTab(select: false)
             if s.kind == "terminal" { openTerminal(in: tab, directory: s.directory) }
-            if s.kind == "conversation" { openConversation(in: tab, sessionID: s.sessionID, model: s.model, title: s.title) }
+            if s.kind == "conversation" {
+                let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
+                openConversation(in: tab, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork)
+            }
         }
         if tabs.isEmpty { addTab(select: false) }
         let i = min(max(saved.selectedTab ?? 0, 0), tabs.count - 1)

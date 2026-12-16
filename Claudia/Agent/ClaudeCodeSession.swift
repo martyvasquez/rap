@@ -32,14 +32,22 @@ final class ClaudeCodeSession: AgentSession {
     }
 
     /// A session for `cwd` with the installed `claude`.
-    convenience init(claude: String, cwd: String, resume: String?, environment: [String: String]) {
-        self.init(transport: ProcessTransport(executable: claude, arguments: Self.arguments(resume: resume),
+    convenience init(claude: String, cwd: String, launch: AgentLaunch, environment: [String: String]) {
+        self.init(transport: ProcessTransport(executable: claude,
+                                              arguments: Self.arguments(resume: launch.resume, forkAt: launch.forkAt),
                                               environment: Self.environment(environment), cwd: cwd))
+    }
+
+    convenience init(claude: String, cwd: String, resume: String?, environment: [String: String]) {
+        self.init(claude: claude, cwd: cwd, launch: AgentLaunch(resume: resume), environment: environment)
     }
 
     // MARK: Launch, as the SDK does it
 
-    static func arguments(resume: String?, chrome: Bool = chromeEnabled()) -> [String] {
+    /// `forkAt`: a fork of `resume` cut after that transcript entry. The
+    /// flag isn't in `claude --help` but is accepted (checked on 2.1.348);
+    /// it fails for a cut before a compaction (toasty/docs/NO_NODE_REVIEW.md).
+    static func arguments(resume: String?, forkAt: String? = nil, chrome: Bool = chromeEnabled()) -> [String] {
         var args = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json",
                     "--permission-prompt-tool=stdio", "--tools=default",
                     "--setting-sources=user,project,local",
@@ -48,7 +56,10 @@ final class ClaudeCodeSession: AgentSession {
                     // CLI allows; sessions still start in the user's own mode.
                     "--allow-dangerously-skip-permissions"]
         if chrome { args.append("--chrome") }
-        if let resume { args += ["--resume", resume] }
+        if let resume {
+            args += ["--resume", resume]
+            if let forkAt { args += ["--fork-session", "--resume-session-at", forkAt] }
+        }
         return args
     }
 

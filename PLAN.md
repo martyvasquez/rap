@@ -141,10 +141,12 @@ The canvas was drawn for Toasty, so some of it doesn't apply:
   first milestones and decide once conversations run. If they come back,
   they come from the app's own sessions, not from Toasty's
   transcript-reading activity code.
-- **No "Message drafted by Claude"** in the Git popover: a plain message
-  field. Drafting costs a model call each time, and committing through
-  Claude in the conversation gives a better message anyway (decided
-  2026-12-16).
+- **"Message drafted by Claude"** in the Git popover (wanted after all,
+  2026-12-16): drafted when the popover opens with changes and no message,
+  by a one-off `claude -p` on Haiku with no tools, hooks, MCP servers or
+  saved session, from the diff and the recent commit subjects (so it
+  matches the repo's style). Redrafted only when the changes differ;
+  "Draft Again" forces it. About 2 s.
 
 The conversation view's code starts from Toasty's (`ClaudeTypography.swift`,
 `ClaudeStyle.swift`, `App/Theme.swift`) and is restyled to the monospace
@@ -354,8 +356,31 @@ events) so a second agent can be added later without touching the views.
    pre-commit hook that refuses (its message shows, nothing is committed
    or pushed). Seen in the app on this repo; committing from the app not
    yet tried by hand.
-4. **Fork, later.** Wanted eventually, not scheduled. Decide the approach
-   when it comes up (see Open questions).
+4. **Toasty features wanted** (2026-12-16). Built:
+   - **Copy and Fork on hover**: Copy on a prompt; Copy Response and Fork
+     from Here beside a turn's time. A fork is a new tab with the
+     conversation up to that reply; its first prompt starts `claude
+     --resume <source> --fork-session --resume-session-at <entry>` (option B
+     below: no JavaScript). The flag is hidden from `--help` but accepted on
+     2.1.348. A cut before a compaction fails, and says so. A fork not yet
+     started is saved and comes back on relaunch. Live test: a fork
+     remembers what came before its cut and nothing after.
+   - **Quoting, as Toasty does it** (`Conversation/Quotes.swift`,
+     `ConversationView/QuoteViews.swift`): select reply text, then Return,
+     ⌘', the Quote pill over the selection, or the menu's Quote in Reply.
+     The quote's card opens over the composer with its comment field
+     focused; Return goes back to the message, so you quote, comment, quote
+     the next, and send them all. Closed cards show passage and comment on
+     one line; click to reopen, × to remove. Sent as Markdown quotes with
+     each comment under its quote, read back into cards in the sent
+     prompt (resumed sessions too); clicking one scrolls to its source.
+     Reply text is drawn by text views (SwiftUI's selectable text can't
+     report its selection); one selection at a time across replies.
+   - **Shortcuts**: ⌘P the project dropdown, ⇧⌘G Git (Toasty had a sidebar,
+     ⇧⌘S, not a dropdown).
+   - **Show in Finder** in the project dropdown's right-click menu.
+   - **Open in the default app and Show in Finder** on a diff tab's bar and
+     a changed file's right-click menu in the Git popover.
 
 ## Testing
 
@@ -369,7 +394,8 @@ events) so a second agent can be added later without touching the views.
 
 ## Open questions
 
-- **Fork (wanted later).** Toasty's "Fork from here" uses the SDK's `forkSession`. Options,
+- **Fork: option B is built** (above). Revisit if forking before a
+  compaction matters. Toasty's "Fork from here" uses the SDK's `forkSession`. Options,
   from `NO_NODE_REVIEW.md`: `claude --resume --fork-session
   --resume-session-at` (no JavaScript, but fails for cut points before a
   compaction and loads a different context); the SDK's `forkSession` in a

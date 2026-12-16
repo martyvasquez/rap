@@ -63,7 +63,11 @@ extension Conversation {
     private func readSystem(_ m: JSONObject, live: Bool) {
         switch m["subtype"] as? String {
         case "init":
-            if let id = m["session_id"] as? String { sessionID = id }
+            if let id = m["session_id"] as? String {
+                sessionID = id
+                // A fork's own session exists now: it resumes that from here on.
+                if let f = forkSource, id != f.sessionID { forkSource = nil }
+            }
             if let model = m["model"] as? String { self.model = model }
             if let mode = m["permissionMode"] as? String { noteModeChange(mode) }
         case "background_tasks_changed":

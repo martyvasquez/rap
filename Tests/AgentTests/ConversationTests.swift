@@ -227,3 +227,68 @@ final class Gate {
         waiters = []
     }
 }
+
+/// Quoting and forking.
+@MainActor
+@Suite struct QuoteAndForkTests {
+    @Test func quotesAndTheirCommentsGoAheadOfTheTypedText() {
+        let quotes = [Quote(text: "one line", note: "Why this?"), Quote(text: "two\n\nlines"), Quote(text: "x", note: "a\n\nb")]
+        let sent = QuoteFormat.prompt(quotes, typed: "And overall?")
+        #expect(sent == "> one line\nWhy this?\n\n> two\n>\n> lines\n\n> x\na\nb\n\nAnd overall?")
+        // Read back the same way, for showing the sent message.
+        let back = QuoteFormat.split(sent)
+        #expect(back.quotes.map(\.text) == ["one line", "two\n\nlines", "x"])
+        #expect(back.quotes.map(\.note) == ["Why this?", "", "a\nb"])
+        #expect(back.text == "And overall?")
+        #expect(QuoteFormat.split("no quotes here").quotes.isEmpty)
+    }
+
+    @Test func quotingStacksOpensTheLastAndFindsItsSource() {
+        let c = Conversation(cwd: NSTemporaryDirectory(), makeSession: { _, _ in fatalError() })
+        c.addQuotes(["  the passage  "], source: "item-1")
+        c.addQuotes(["the passage", "another"], source: "item-2")
+        #expect(c.quotes.map(\.text) == ["the passage", "another"])
+        #expect(c.quoteToComment == c.quotes.last?.id)
+        let reply = ConversationItem(kind: .assistant, text: "Here is **the passage** in a reply.")
+        c.items = [ConversationItem(kind: .user, text: "q"), reply, ConversationItem(kind: .user, text: "> the passage")]
+        c.revealQuote("the passage", source: "gone", before: c.items[2].id)
+        #expect(c.revealItemID == reply.id)
+    }
+
+    @Test func forkFlags() {
+        let args = ClaudeCodeSession.arguments(resume: "src", forkAt: "entry-7", chrome: false)
+        #expect(Array(args.suffix(5)) == ["--resume", "src", "--fork-session", "--resume-session-at", "entry-7"])
+        #expect(!ClaudeCodeSession.arguments(resume: nil, forkAt: "x", chrome: false).contains("--fork-session"))
+    }
+
+    @Test func aForkShowsHistoryUpToItsReplyAndBecomesItsOwnSession() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-fork-\(UUID().uuidString.prefix(6))")
+        let project = dir.appendingPathComponent("projects/-tmp-y")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let entries: [JSONObject] = [
+            ["type": "user", "uuid": "u1", "message": ["role": "user", "content": "First question"]],
+            ["type": "assistant", "uuid": "a1", "parentUuid": "u1", "message": ["id": "m1", "content": [["type": "text", "text": "First answer"]]]],
+            ["type": "user", "uuid": "u2", "parentUuid": "a1", "message": ["role": "user", "content": "Second question"]],
+            ["type": "assistant", "uuid": "a2", "parentUuid": "u2", "message": ["id": "m2", "content": [["type": "text", "text": "Second answer"]]]],
+        ]
+        let text = entries.map { String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }.joined(separator: "\n")
+        try text.write(to: project.appendingPathComponent("src.jsonl"), atomically: true, encoding: .utf8)
+        setenv("CLAUDE_CONFIG_DIR", dir.path, 1)
+        defer { unsetenv("CLAUDE_CONFIG_DIR") }
+
+        let transport = ScriptedTransport()
+        transport.answers = ["initialize": ["models": []], "get_context_usage": [:]]
+        var launched: AgentLaunch?
+        let c = Conversation(cwd: NSTemporaryDirectory(), forkSource: .init(sessionID: "src", entryUUID: "a1", title: "Src"),
+                             makeSession: { _, launch in launched = launch; return ClaudeCodeSession(transport: transport) })
+        #expect(c.items.map(\.text) == ["First question", "First answer", "Forked from “Src” · the next prompt continues from here"])
+        #expect(c.items[1].entryUUID == "a1")
+        #expect(c.launch == AgentLaunch(resume: "src", forkAt: "a1"))
+        c.post("Go on")
+        await settle()
+        #expect(launched == AgentLaunch(resume: "src", forkAt: "a1"))
+        transport.feed(["type": "system", "subtype": "init", "session_id": "new-1"])
+        await settle()
+        #expect(c.forkSource == nil && c.launch == AgentLaunch(resume: "new-1"))
+    }
+}

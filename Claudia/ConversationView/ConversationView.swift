@@ -6,9 +6,11 @@ import UniformTypeIdentifiers
 struct ConversationView: View {
     @ObservedObject var conversation: Conversation
     let projectName: String
+    var fork: ((ConversationItem) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if conversation.items.isEmpty { EmptyConversation(projectName: projectName) }
@@ -22,7 +24,23 @@ struct ConversationView: View {
                 .padding(.bottom, 12)
             }
             .defaultScrollAnchor(.bottom)
+            // Stay at the end when the composer grows (a quote added) or
+            // the reply grows, as long as you were at the end.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollIndicators(.automatic)
+            // A prompt just sent: show it at the bottom, whatever else moved.
+            .onChange(of: conversation.items.count) { old, new in
+                guard new > old, let last = conversation.items.last, last.kind == .user else { return }
+                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last.id, anchor: .bottom) } }
+            }
+            .onChange(of: conversation.revealItemID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                    if conversation.revealItemID == id { withAnimation { conversation.revealItemID = nil } }
+                }
+            }
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 StatusLine(conversation: conversation)
@@ -40,6 +58,7 @@ struct ConversationView: View {
         }
         .background(Theme.page)
         .environment(\.colorScheme, .dark)
+        .environment(\.forkAction, fork)
     }
 }
 
@@ -126,6 +145,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !conversation.quotes.isEmpty { ComposerQuotes(conversation: conversation) }
             if !conversation.attachments.isEmpty { attachments }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("❯").foregroundStyle(Theme.accent).font(Theme.content)
@@ -174,11 +194,15 @@ struct Composer: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping ? Theme.accent : Theme.hairline, lineWidth: dropping ? 1 : 0.5))
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
         .onAppear { focused = true }
+        .onChange(of: conversation.composerFocus) { focused = true }
     }
 
     private var canSend: Bool {
-        !conversation.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !conversation.attachments.isEmpty
+        !conversation.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !conversation.attachments.isEmpty || !conversation.quotes.isEmpty
     }
+
+
 
     @ViewBuilder private var sendButton: some View {
         if conversation.phase == .working && !canSend {

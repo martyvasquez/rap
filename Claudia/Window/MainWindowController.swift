@@ -135,7 +135,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 if let existing = hosted[tab.id] as? NSHostingView<ConversationView> {
                     view = existing
                 } else {
-                    view = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name))
+                    view = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name) {
+                        [weak project, weak conversation, weak tab] item in
+                        guard let project, let conversation, let tab else { return }
+                        project.fork(conversation, at: item, after: tab)
+                    })
                     hosted[tab.id] = view
                 }
                 focus = view

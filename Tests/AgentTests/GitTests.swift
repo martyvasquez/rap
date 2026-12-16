@@ -108,3 +108,30 @@ import Testing
         #expect(GitChanges.diffLines(file).map(\.kind) == [.added, .added])
     }
 }
+
+/// The commit message drafter against the installed `claude` (CLAUDIA_LIVE=1).
+@MainActor
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+struct LiveCommitDraftTests {
+    @Test func draftsOneCleanLine() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-draft-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func sh(_ c: String) { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", c]
+            p.currentDirectoryURL = dir; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            try! p.run(); p.waitUntilExit() }
+        sh("git init -q -b main && git config user.email t@example.com && git config user.name T && git config commit.gpgsign false")
+        sh("printf 'def greet(name):\\n    print(\"hi \" + name)\\n' > greet.py && git add -A && git commit -q -m 'Add greet'")
+        sh("printf 'def greet(name):\\n    print(f\"hi {name}\")\\n' > greet.py")
+        let env = ClaudeEnvironment.loginShellEnvironment()
+        let claude = try #require(ClaudeEnvironment.findClaude(in: env))
+        let git = GitChanges(folder: dir.path)
+        git.refresh()
+        for _ in 0..<200 where git.state != .loaded { try await Task.sleep(nanoseconds: 10_000_000) }
+        let started = Date()
+        let files = git.files, root = dir.resolvingSymlinksInPath().path
+        let result = await Task.detached { GitChanges.draft(root: root, files: files, claude: claude, env: env) }.value
+        let message = try result.get()
+        print("Drafted in \(String(format: "%.1f", Date().timeIntervalSince(started)))s: \(message)")
+        #expect(!message.isEmpty && message.count <= 80 && !message.contains("\n"))
+    }
+}

@@ -11,10 +11,10 @@ struct LiveConversationTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-live-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let recorder = Recorder()
-        let c = Conversation(cwd: dir.path, pickedModel: "haiku", makeSession: { cwd, resume in
+        let c = Conversation(cwd: dir.path, pickedModel: "haiku", makeSession: { cwd, launch in
             let env = ClaudeEnvironment.loginShellEnvironment()
             let claude = try #require(ClaudeEnvironment.findClaude(in: env))
-            let real = ProcessTransport(executable: claude, arguments: ClaudeCodeSession.arguments(resume: resume),
+            let real = ProcessTransport(executable: claude, arguments: ClaudeCodeSession.arguments(resume: launch.resume, forkAt: launch.forkAt),
                                         environment: ClaudeCodeSession.environment(env), cwd: cwd)
             return ClaudeCodeSession(transport: RecordingTransport(real, recorder: recorder))
         })
@@ -108,4 +108,41 @@ final class RecordingTransport: AgentTransport {
     func write(_ line: Data) { inner.write(line) }
     func closeInput() { inner.closeInput() }
     func signal(_ sig: Int32) { inner.signal(sig) }
+}
+
+/// "Fork from here" against the installed `claude` (CLAUDIA_LIVE=1): the
+/// fork knows what came before its cut and nothing after it.
+@MainActor
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+struct LiveForkTests {
+    @Test func aForkRemembersUpToItsCut() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-livefork-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func turn(_ c: Conversation, _ text: String) async throws {
+            let before = c.items.filter { $0.endsTurn }.count
+            c.post(text)
+            let end = Date().addingTimeInterval(120)
+            while c.items.filter({ $0.endsTurn }).count == before || c.phase != .idle {
+                if Date() > end { Issue.record("timed out"); return }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+        let source = Conversation(cwd: dir.path, pickedModel: "haiku")
+        try await turn(source, "Remember the word APPLE. Reply with exactly: OK")
+        let cut = try #require(source.items.last { $0.endsTurn })
+        try await turn(source, "Now also remember the word BANANA. Reply with exactly: OK")
+        let sessionID = try #require(source.sessionID)
+        let entry = try #require(cut.entryUUID)
+        await source.stop()
+
+        let fork = Conversation(cwd: dir.path, pickedModel: "haiku",
+                                forkSource: .init(sessionID: sessionID, entryUUID: entry, title: "source"))
+        #expect(fork.items.contains { $0.text.contains("APPLE") } && !fork.items.contains { $0.text.contains("BANANA") })
+        try await turn(fork, "Without tools: which words did I ask you to remember? List them, nothing else.")
+        let answer = fork.items.last { $0.kind == .assistant }?.text.uppercased() ?? ""
+        #expect(answer.contains("APPLE") && !answer.contains("BANANA"), "\(answer)")
+        #expect(!fork.items.contains { $0.kind == .error })
+        #expect(fork.sessionID != nil && fork.sessionID != sessionID && fork.forkSource == nil)
+        await fork.stop()
+    }
 }

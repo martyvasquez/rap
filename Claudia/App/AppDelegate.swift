@@ -34,6 +34,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         default: break
         }
+        // -ClaudiaDebugQuotes YES: quotes in the open conversation's composer,
+        // and a sent prompt with quotes (shown only, not sent).
+        if UserDefaults.standard.bool(forKey: "ClaudiaDebugQuotes") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let c = self.current?.state.project?.selectedTab?.conversation else { return }
+                let reply = c.items.last { $0.kind == .assistant }
+                let sample = [Quote(text: "A point release like a 5.6 could still ship whenever the classifier pause lifts.",
+                                    note: "How likely is that this quarter?"),
+                              Quote(text: "Many of these sites contradict each other")]
+                c.addQuotes(["Anthropic hasn't announced a successor to Opus 5.5 or given a release date."], source: reply?.id)
+                c.quotes[0].note = "Is this still true?"
+                c.addQuotes(["Smaller-scale work continues, including post-training of existing base models."], source: reply?.id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    c.items.append(ConversationItem(kind: .user, text: QuoteFormat.prompt(sample, typed: "Summarise in one line.")))
+                }
+            }
+        }
         // -ClaudiaDebugPrompt "…" [-ClaudiaDebugMode default]: a new conversation
         // in the front window's project, sent that prompt.
         if let prompt = UserDefaults.standard.string(forKey: "ClaudiaDebugPrompt") {

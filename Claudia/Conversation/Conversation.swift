@@ -24,7 +24,14 @@ final class Conversation: ObservableObject, Identifiable {
         let description: String
     }
 
-    typealias SessionFactory = @MainActor (_ cwd: String, _ resume: String?) async throws -> AgentSession
+    typealias SessionFactory = @MainActor (_ cwd: String, _ launch: AgentLaunch) async throws -> AgentSession
+
+    /// Where a fork came from, until its own session exists.
+    struct ForkSource: Equatable {
+        var sessionID: String
+        var entryUUID: String
+        var title: String
+    }
 
     let id: UUID
     let cwd: String
@@ -53,8 +60,19 @@ final class Conversation: ObservableObject, Identifiable {
     // The composer
     @Published var draft = ""
     @Published var attachments: [NSImage] = []
+    /// Passages of the transcript quoted in the next prompt (Quotes.swift).
+    @Published var quotes: [Quote] = []
+    /// A quote just added: its card opens and its comment takes the keyboard.
+    @Published var quoteToComment: UUID?
+    /// Bumped to put the keyboard in the composer.
+    @Published var composerFocus = 0
+    /// An item to scroll into view (a quote's source).
+    @Published var revealItemID: String?
 
     let activity = TurnActivity()
+
+    /// A fork not yet started: its first prompt starts it from here.
+    @Published internal(set) var forkSource: ForkSource?
 
     /// The model chosen in this tab's menu; survives restarts and relaunch.
     internal(set) var pickedModel: String?
@@ -84,7 +102,7 @@ final class Conversation: ObservableObject, Identifiable {
     internal var informational: [String: ConversationItem] = [:]
 
     init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, title: String? = nil,
-         makeSession: @escaping SessionFactory = Conversation.claudeCode) {
+         forkSource: ForkSource? = nil, makeSession: @escaping SessionFactory = Conversation.claudeCode) {
         self.id = id
         self.cwd = cwd
         self.sessionID = sessionID
@@ -97,14 +115,27 @@ final class Conversation: ObservableObject, Identifiable {
             permissionMode = mode
             if mode == "auto" { autoModeAvailable = true }
         }
-        if let sessionID { loadHistory(sessionID) }
+        if let sessionID {
+            loadHistory(sessionID)
+        } else if let forkSource {
+            self.forkSource = forkSource
+            loadHistory(forkSource.sessionID, upTo: forkSource.entryUUID, takeTitle: false)
+            append(.notice, "Forked from “\(forkSource.title)” · the next prompt continues from here")
+        }
     }
 
     /// Claude Code, as installed.
-    static let claudeCode: SessionFactory = { cwd, resume in
+    static let claudeCode: SessionFactory = { cwd, launch in
         let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
         guard let claude = env.claude else { throw AgentError.notInstalled }
-        return ClaudeCodeSession(claude: claude, cwd: cwd, resume: resume, environment: env.variables)
+        return ClaudeCodeSession(claude: claude, cwd: cwd, launch: launch, environment: env.variables)
+    }
+
+    /// How the agent starts: resumed, or (a fork not started yet) forked.
+    var launch: AgentLaunch {
+        if let sessionID { return AgentLaunch(resume: sessionID) }
+        if let forkSource { return AgentLaunch(resume: forkSource.sessionID, forkAt: forkSource.entryUUID) }
+        return AgentLaunch()
     }
 
     var isReady: Bool { session?.isRunning == true && !launching }
@@ -138,13 +169,18 @@ final class Conversation: ObservableObject, Identifiable {
 
     /// Sends the composer's text and images.
     func submit() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty else { return }
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty || !attachments.isEmpty || !quotes.isEmpty else { return }
+        let text = QuoteFormat.prompt(quotes, typed: typed)
         let images = attachments
         draft = ""
         attachments = []
+        quotes = []
         post(text, images: images)
     }
+
+    /// Puts the keyboard back in the message (after a comment).
+    func focusComposer() { composerFocus += 1 }
 
     func post(_ text: String, images: [NSImage] = []) {
         let item = ConversationItem(kind: .user, text: text)
@@ -280,7 +316,7 @@ final class Conversation: ObservableObject, Identifiable {
 
     private func launch() async {
         do {
-            let session = try await makeSession(cwd, sessionID)
+            let session = try await makeSession(cwd, launch)
             session.onEvent = { [weak self] in self?.handle($0) }
             self.session = session
             let info = try await session.start()
@@ -363,7 +399,9 @@ final class Conversation: ObservableObject, Identifiable {
         waitingPrompts.removeAll()
         phase = .idle
         if stopping { return }
-        if let error {
+        if let error, forkSource != nil, error.contains("No message found") {
+            append(.error, "Claude Code can’t fork from before the conversation was compacted. Fork from a later reply.")
+        } else if let error {
             append(.error, error)
         } else if wasWorking {
             append(.error, "Claude Code stopped.")

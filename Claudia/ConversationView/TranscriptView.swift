@@ -53,8 +53,8 @@ private struct ItemView: View {
 
     var body: some View {
         switch item.kind {
-        case .user: PromptRow(item: item)
-        case .assistant: ReplyView(item: item)
+        case .user: PromptRow(item: item, conversation: conversation)
+        case .assistant: ReplyView(item: item, conversation: conversation)
         case .thinking: ThinkingView(item: item)
         case .notice: Text(item.text).foregroundStyle(Theme.faint).padding(.leading, 22)
         case .warning: Text(item.text).foregroundStyle(Theme.attention).padding(.leading, 22)
@@ -70,14 +70,25 @@ private struct ItemView: View {
 
 private struct PromptRow: View {
     @ObservedObject var item: ConversationItem
+    let conversation: Conversation
+    @State private var hovering = false
 
     var body: some View {
+        let parts = QuoteFormat.split(item.text)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("❯").foregroundStyle(item.queued ? Theme.faint : Theme.accent)
-                Text(item.text).foregroundStyle(item.queued ? Theme.secondary : .white).lineSpacing(Theme.contentLineSpacing)
+                VStack(alignment: .leading, spacing: 8) {
+                    if !parts.quotes.isEmpty {
+                        SentQuotes(quotes: parts.quotes, messageID: item.id, conversation: conversation)
+                    }
+                    if !parts.text.isEmpty {
+                        Text(parts.text).foregroundStyle(item.queued ? Theme.secondary : .white).lineSpacing(Theme.contentLineSpacing)
+                    }
+                }
                 Spacer(minLength: 0)
                 if item.queued { Text("queued").font(Theme.contentSmall).foregroundStyle(Theme.faint) }
+                else if hovering { CopyButton(text: item.text, help: "Copy Message") }
             }
             if !item.images.isEmpty {
                 HStack(spacing: 8) {
@@ -97,22 +108,76 @@ private struct PromptRow: View {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Copies text; a check for a moment after.
+struct CopyButton: View {
+    let text: String
+    var help = "Copy"
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11))
+                .foregroundStyle(copied ? Theme.accent : Theme.secondary)
+                .frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(HoverFill())
+        .help(copied ? "Copied" : help)
     }
 }
 
 private struct ReplyView: View {
     @ObservedObject var item: ConversationItem
+    @ObservedObject var conversation: Conversation
+    @Environment(\.forkAction) private var fork
+    @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             MarkdownView(text: item.text)
-            if item.endsTurn, let line = timeLine {
-                Text(line).font(Theme.contentSmall).foregroundStyle(Theme.faint)
+                .environment(\.quoteAction) { [weak conversation, weak item] texts in
+                    conversation?.addQuotes(texts, source: item?.id)
+                }
+            if item.endsTurn {
+                HStack(spacing: 6) {
+                    if let line = timeLine { Text(line).font(Theme.contentSmall).foregroundStyle(Theme.faint) }
+                    if hovering {
+                        CopyButton(text: item.turnText.isEmpty ? item.text : item.turnText, help: "Copy Response")
+                        if let fork, canFork {
+                            Button { fork(item) } label: {
+                                Image(systemName: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                                    .frame(width: 22, height: 22).contentShape(Rectangle())
+                            }
+                            .buttonStyle(HoverFill())
+                            .help("Fork from Here: a new tab with the conversation up to this reply")
+                        }
+                    }
+                }
+                .frame(height: 22)
             }
         }
         .padding(.leading, 22)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            // A quote's source, just brought into view.
+            if conversation.revealItemID == item.id {
+                RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.10)).padding(.horizontal, -8).padding(.vertical, -6)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
+
+    /// A reply Claude Code has saved, in a session that exists.
+    private var canFork: Bool { item.entryUUID != nil && conversation.sessionID != nil }
 
     private var timeLine: String? {
         var parts: [String] = []

@@ -5,11 +5,15 @@ import Foundation
 /// entries have the same shape as its stream messages. Kept in one place,
 /// since Claude Code may move to another store (PLAN.md ▸ Open questions).
 extension Conversation {
-    func loadHistory(_ id: String) {
+    /// `upTo`: stop after this entry (a fork's history, cut where it forks).
+    func loadHistory(_ id: String, upTo: String? = nil, takeTitle: Bool = true) {
         guard let url = Self.transcriptURL(for: id), let data = try? Data(contentsOf: url) else { return }
-        let lines = Self.lines(data)
+        var lines = Self.lines(data)
+        if let upTo, let cut = lines.firstIndex(where: { $0.range(of: Data("\"uuid\":\"\(upTo)\"".utf8)) != nil }) {
+            lines = Array(lines[...cut])
+        }
         // The newest custom title (/rename), else Claude Code's own.
-        if title == nil {
+        if title == nil, takeTitle {
             title = Self.savedTitle(lines)
         }
         // Only the tail: long sessions take a while to lay out.

@@ -7,7 +7,6 @@ struct GitPopover: View {
     @ObservedObject var git: GitChanges
     let openDiff: (GitChanges.File) -> Void
     let close: () -> Void
-    @State private var message = ""
     @FocusState private var messageFocused: Bool
 
     var body: some View {
@@ -34,8 +33,16 @@ struct GitPopover: View {
             }
         }
         .padding(8)
-        .onAppear { git.refresh(); messageFocused = true }
-        .onChange(of: git.files) { FloatingPanel.shared.fitToContent() }
+        .onAppear {
+            git.refresh()
+            git.draftMessage()
+            messageFocused = true
+        }
+        .onChange(of: git.files) {
+            FloatingPanel.shared.fitToContent()
+            git.draftMessage()
+        }
+        .onChange(of: git.drafting) { FloatingPanel.shared.fitToContent() }
         .onChange(of: git.actionError) { FloatingPanel.shared.fitToContent() }
     }
 
@@ -92,6 +99,13 @@ struct GitPopover: View {
                         }
                         .buttonStyle(RowStyle())
                         .help(file.oldPath.map { "Renamed from \($0)" } ?? "Show the diff")
+                        .contextMenu {
+                            Button("Show Diff") { openDiff(file) }
+                            if file.status != .deleted {
+                                Button(FileActions.appName(for: file.url).map { "Open in \($0)" } ?? "Open") { FileActions.open(file.url) }
+                                Button("Show in Finder") { FileActions.reveal(file.url) }
+                            }
+                        }
                     }
                 }
             }
@@ -102,21 +116,38 @@ struct GitPopover: View {
         }
     }
 
+    /// The message, with "Message drafted by Claude" over a draft (MonoGit).
     private var messageField: some View {
-        TextField("", text: $message, prompt: Text("Commit message").foregroundStyle(Theme.faint), axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(Theme.content)
-            .foregroundStyle(Theme.text)
-            .lineLimit(1...6)
-            .focused($messageFocused)
-            .onSubmit { commit(push: git.canPush) }
+        VStack(alignment: .leading, spacing: 8) {
+            if git.drafting || (git.messageIsDraft && !git.message.isEmpty) || git.draftError != nil {
+                HStack(spacing: 6) {
+                    SparkleGlyph().stroke(Theme.accent, style: .init(lineWidth: 1.4, lineJoin: .round)).frame(width: 11, height: 11)
+                    Text(git.drafting ? "Claude is drafting a message…" : git.draftError != nil ? "Couldn’t draft a message" : "Message drafted by Claude")
+                    Spacer()
+                    if !git.drafting {
+                        Button("Draft Again") { git.draftMessage(force: true) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
+                .help(git.draftError ?? "")
+            }
+            TextField("", text: Binding(get: { git.message }, set: { git.message = $0; git.messageIsDraft = false }),
+                      prompt: Text("Commit message").foregroundStyle(Theme.faint), axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Theme.content)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1...6)
+                .focused($messageFocused)
+                .onSubmit { commit(push: git.canPush) }
+        }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
 
     private var canCommit: Bool {
-        git.busy == nil && !git.files.isEmpty && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        git.busy == nil && !git.files.isEmpty && !git.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var buttons: some View {
@@ -159,7 +190,7 @@ struct GitPopover: View {
 
     private func commit(push: Bool) {
         guard canCommit else { return }
-        git.commit(message, push: push) { ok in if ok { message = "" } }
+        git.commit(git.message, push: push)
     }
 }
 
@@ -177,6 +208,19 @@ struct GitButtonStyle: ButtonStyle {
             .frame(height: 30)
             .background(primary ? Theme.accent : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// The design's four-point sparkle (16-unit viewBox).
+nonisolated struct SparkleGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.move(to: p(8, 2.5))
+        for (x, y) in [(9.3, 6.7), (13.5, 8), (9.3, 9.3), (8, 13.5), (6.7, 9.3), (2.5, 8), (6.7, 6.7)] { path.addLine(to: p(x, y)) }
+        path.closeSubpath()
+        return path
     }
 }
 

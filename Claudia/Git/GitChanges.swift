@@ -92,6 +92,15 @@ final class GitChanges: ObservableObject {
     /// The last push or pull that failed, and why.
     @Published var actionError: String?
 
+    // The commit message (CommitDrafter.swift): kept while the app runs.
+    @Published var message = ""
+    /// `message` is Claude's draft, untouched.
+    @Published var messageIsDraft = false
+    @Published var drafting = false
+    @Published var draftError: String?
+    /// The changes the last draft was for.
+    var draftedFor: String?
+
     nonisolated struct Commit: Identifiable, Equatable, Sendable {
         let hash: String
         let subject: String

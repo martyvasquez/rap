@@ -172,6 +172,7 @@ struct ProjectSwitcher: View {
         .help(p.path)
         .contextMenu {
             Button("Open in New Window") { actions.openInNewWindow(p) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
             Button("Rename…") { actions.rename(p) }
             Divider()
             Menu("Move to Group") {

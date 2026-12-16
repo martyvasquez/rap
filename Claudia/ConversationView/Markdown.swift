@@ -141,19 +141,20 @@ struct MarkdownView: View {
     @ViewBuilder private func view(for block: Markdown.Block) -> some View {
         switch block {
         case .paragraph(let s):
-            Text(Markdown.inline(s)).lineSpacing(Theme.contentLineSpacing)
+            SelectableText(text: Markdown.nsInline(s))
         case .heading(_, let s):
-            Text(Markdown.inline(s, base: .white)).font(Theme.contentBold).lineSpacing(Theme.contentLineSpacing)
+            SelectableText(text: Markdown.nsInline(s, color: .white, bold: true))
         case .item(let marker, let indent, let s):
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(marker).foregroundStyle(Theme.accent)
-                Text(Markdown.inline(s)).lineSpacing(Theme.contentLineSpacing)
+            // Top-aligned: a text view has no baseline for SwiftUI to match.
+            HStack(alignment: .top, spacing: 10) {
+                Text(marker).foregroundStyle(Theme.accent).font(Theme.content)
+                SelectableText(text: Markdown.nsInline(s))
             }
             .padding(.leading, CGFloat(indent) * 20)
         case .quote(let s):
             HStack(spacing: 10) {
                 Rectangle().fill(Theme.faint).frame(width: 2)
-                Text(Markdown.inline(s, base: Theme.secondary)).lineSpacing(Theme.contentLineSpacing)
+                SelectableText(text: Markdown.nsInline(s, color: NSColor.white.withAlphaComponent(0.55)))
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(_, let code):

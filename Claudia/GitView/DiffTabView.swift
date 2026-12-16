@@ -59,6 +59,9 @@ struct DiffTabView: View {
                 .font(Theme.codeSmall).foregroundStyle(Theme.secondary)
             }
             Spacer()
+            if let file, file.status != .deleted {
+                FileButtons(url: file.url)
+            }
             if let i = index {
                 Text("\(i + 1) of \(git.files.count)").font(Theme.small.monospacedDigit()).foregroundStyle(Theme.faint)
                 step("chevron.up", to: i - 1, help: "Previous changed file")

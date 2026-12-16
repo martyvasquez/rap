@@ -26,6 +26,14 @@ protocol AgentSession: AnyObject {
 
 typealias JSONObject = [String: Any]
 
+/// How an agent starts: a new session, a resumed one, or a fork of one.
+struct AgentLaunch: Equatable {
+    var resume: String?
+    /// With `resume`: a new session holding the conversation up to and
+    /// including this transcript entry ("Fork from here").
+    var forkAt: String?
+}
+
 enum AgentEvent {
     /// A message from Claude Code's stream (system, assistant, user,
     /// stream_event, result, …), as Claude Code wrote it.
