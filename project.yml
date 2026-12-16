@@ -62,6 +62,20 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.debug
           APP_DISPLAY_NAME: Claudia Debug
 
+  # Tests of the agent client. Not hosted in the app: they compile the
+  # agent sources themselves, so running them starts no windows or shells.
+  # The live test (real claude, real tokens) runs only with CLAUDIA_LIVE=1.
+  ClaudiaTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/AgentTests
+      - path: Claudia/Agent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.tests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   Claudia:
     build:
@@ -69,3 +83,7 @@ schemes:
         Claudia: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - ClaudiaTests

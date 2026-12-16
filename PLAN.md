@@ -276,6 +276,21 @@ events) so a second agent can be added later without touching the views.
    model and mode menus, interrupt, resume, images. Restore open tabs and
    their conversations on relaunch (nice to have: terminals reopen as
    fresh shells in the same folder; conversations resume by session id).
+   **In three steps:** (1) the client, (2) Claudia's own conversation
+   model, reusing Toasty's parsing of Claude Code's messages and
+   transcripts but not its 2k-line model (TeeUp, widgets, preview tools,
+   SDK fallback, Remote Control, quotes), (3) the views, per Mono,
+   MonoPermission and MonoQuestion.
+
+   **Step 1, the client: done** (`Claudia/Agent/`). `ClaudeCodeSession`
+   behind `AgentSession`, with the transport separate so tests can script
+   it. 18 tests cover the SDK's rules (`Tests/AgentTests`), and a live test
+   (`CLAUDIA_LIVE=1`) runs the real `claude` through it: prompt, streaming,
+   stop, resume. Found on the way: the user's settings can start sessions
+   in `auto` mode, so the model must read the mode from `initialize`
+   (`current_permission_mode`), not assume `default`. Debug builds can
+   record what `claude` writes, for replay tests (`ClaudiaRecordDir`).
+
    No fork yet, but keep
    room for it: keep each transcript entry's uuid on its item, and leave a
    place in the item menu where "Fork from here" will go.

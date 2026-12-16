@@ -1,0 +1,56 @@
+import Foundation
+
+/// A transport with no process: the test feeds Claude Code's side and reads
+/// what the session wrote. Control requests can be answered automatically.
+final class ScriptedTransport: AgentTransport {
+    var onLine: ((Data) -> Void)?
+    var onExit: ((Int32, String) -> Void)?
+    private(set) var isRunning = false
+    private(set) var written: [JSONObject] = []
+    private(set) var signals: [Int32] = []
+    private(set) var inputClosed = false
+
+    /// Answers to our control requests, by subtype: the `response` body.
+    var answers: [String: JSONObject] = [:]
+    /// Subtypes answered with an error instead.
+    var refusals: [String: String] = [:]
+
+    func start() throws { isRunning = true }
+
+    func write(_ line: Data) {
+        guard let obj = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { return }
+        written.append(obj)
+        guard obj["type"] as? String == "control_request", let id = obj["request_id"] as? String,
+              let subtype = (obj["request"] as? JSONObject)?["subtype"] as? String else { return }
+        if let error = refusals[subtype] {
+            feed(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": error]])
+        } else if let body = answers[subtype] {
+            feed(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": body]])
+        }
+    }
+
+    func closeInput() { inputClosed = true }
+    func signal(_ sig: Int32) { signals.append(sig) }
+
+    /// Claude Code writes `obj`.
+    func feed(_ obj: JSONObject) {
+        let data = try! JSONSerialization.data(withJSONObject: obj)
+        // Delivered later, as a real pipe would.
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onLine?(data) } }
+    }
+
+    func exit(_ status: Int32, stderr: String = "") {
+        isRunning = false
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onExit?(status, stderr) } }
+    }
+
+    /// Control responses the session wrote (answers to Claude Code).
+    var responses: [JSONObject] {
+        written.filter { $0["type"] as? String == "control_response" }.compactMap { $0["response"] as? JSONObject }
+    }
+}
+
+/// Lets queued main-queue work (fed lines) run.
+func settle() async {
+    for _ in 0..<5 { await Task.yield(); try? await Task.sleep(nanoseconds: 5_000_000) }
+}
