@@ -7,7 +7,7 @@ import Testing
     let dir: URL
 
     init() throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-git-\(UUID().uuidString.prefix(8))")
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-git-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         sh("git init -q -b main && git config user.email t@example.com && git config user.name Test && git config commit.gpgsign false")
         write("a.txt", "one\ntwo\nthree\n")
@@ -57,7 +57,7 @@ import Testing
     }
 
     @Test func notARepository() async throws {
-        let plain = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-plain-\(UUID().uuidString.prefix(8))")
+        let plain = FileManager.default.temporaryDirectory.appendingPathComponent("rap-plain-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
         let git = GitChanges(folder: plain.path)
         git.refresh()
@@ -109,12 +109,12 @@ import Testing
     }
 }
 
-/// The commit message drafter against the installed `claude` (CLAUDIA_LIVE=1).
+/// The commit message drafter against the installed `claude` (RAP_LIVE=1).
 @MainActor
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["RAP_LIVE"] == "1"))
 struct LiveCommitDraftTests {
     @Test func draftsOneCleanLine() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-draft-\(UUID().uuidString.prefix(8))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-draft-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         func sh(_ c: String) { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", c]
             p.currentDirectoryURL = dir; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice

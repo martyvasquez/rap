@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// The rules the SDK follows that Claudia's client must copy (PLAN.md,
+/// The rules the SDK follows that Rap's client must copy (PLAN.md,
 /// NO_NODE_REVIEW.md "Swift speaking the protocol directly").
 @MainActor
 @Suite struct ClaudeCodeSessionTests {

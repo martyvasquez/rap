@@ -93,7 +93,7 @@ final class Session: @unchecked Sendable {
             !$0.key.hasPrefix("CLAUDE") && $0.key != "NODE_OPTIONS" && $0.key != "DEBUG"
         }
         env["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
-        env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "claudia"
+        env["CLAUDE_AGENT_SDK_CLIENT_APP"] = "rap"
         env["CLAUDE_AGENT_SDK_VERSION"] = "0.3.319"
         env["CLAUDE_CODE_SDK_READS_SESSION_STATE"] = "1"
         process.environment = env
@@ -335,7 +335,7 @@ guard let claude = findClaude() else {
 }
 let projectDir: URL = {
     if CommandLine.arguments.count > 1 { return URL(fileURLWithPath: CommandLine.arguments[1]) }
-    return FileManager.default.temporaryDirectory.appendingPathComponent("claudia-gate-\(UUID().uuidString.prefix(8))")
+    return FileManager.default.temporaryDirectory.appendingPathComponent("rap-gate-\(UUID().uuidString.prefix(8))")
 }()
 try? FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
 let resolved = (try? FileManager.default.destinationOfSymbolicLink(atPath: claude)) ?? claude

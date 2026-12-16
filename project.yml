@@ -1,4 +1,4 @@
-name: Claudia
+name: Rap
 
 options:
   bundleIdPrefix: com.martyvasquez
@@ -16,16 +16,16 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
-  Claudia:
+  Rap:
     type: application
     platform: macOS
     sources:
-      - path: Claudia
+      - path: Rap
         excludes:
           - "Resources/ShellIntegration/**"
       # Shell integration scripts (zsh, fish), copied as plain files into
       # Contents/Resources/ShellIntegration (see ShellIntegration.swift).
-      - path: Claudia/Resources/ShellIntegration
+      - path: Rap/Resources/ShellIntegration
         type: folder
         buildPhase: resources
     dependencies:
@@ -33,7 +33,7 @@ targets:
       - framework: Vendor/GhosttyVt.xcframework
         embed: false
     info:
-      path: Claudia/Info.plist
+      path: Rap/Info.plist
       properties:
         CFBundleName: $(APP_DISPLAY_NAME)
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
@@ -43,51 +43,51 @@ targets:
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: "Copyright © 2026 Marty Vasquez. All rights reserved."
     entitlements:
-      path: Claudia/Claudia.entitlements
+      path: Rap/Rap.entitlements
       properties:
-        # Not sandboxed: Claudia runs your login shell and claude.
+        # Not sandboxed: Rap runs your login shell and claude.
         com.apple.security.app-sandbox: false
     settings:
       base:
-        PRODUCT_NAME: Claudia
-        PRODUCT_MODULE_NAME: Claudia
-        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia
-        APP_DISPLAY_NAME: Claudia
+        PRODUCT_NAME: Rap
+        PRODUCT_MODULE_NAME: Rap
+        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap
+        APP_DISPLAY_NAME: Rap
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         OTHER_LDFLAGS: ["-lc++"]
       configs:
         # Debug builds are a separate app, with their own projects and state.
         Debug:
-          PRODUCT_NAME: Claudia Debug
-          PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.debug
-          APP_DISPLAY_NAME: Claudia Debug
+          PRODUCT_NAME: Rap Debug
+          PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.debug
+          APP_DISPLAY_NAME: Rap Debug
 
   # Tests of the agent client. Not hosted in the app: they compile the
   # agent sources themselves, so running them starts no windows or shells.
-  # The live test (real claude, real tokens) runs only with CLAUDIA_LIVE=1.
-  ClaudiaTests:
+  # The live test (real claude, real tokens) runs only with RAP_LIVE=1.
+  RapTests:
     type: bundle.unit-test
     platform: macOS
     sources:
       - path: Tests/AgentTests
-      - path: Claudia/Agent
-      - path: Claudia/Conversation
-      - path: Claudia/Git
-      - path: Claudia/Projects/PaneLayout.swift
+      - path: Rap/Agent
+      - path: Rap/Conversation
+      - path: Rap/Git
+      - path: Rap/Projects/PaneLayout.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.claudia.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
-  Claudia:
+  Rap:
     build:
       targets:
-        Claudia: all
+        Rap: all
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - ClaudiaTests
+        - RapTests

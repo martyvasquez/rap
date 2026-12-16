@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 /// Recorded real sessions (Fixtures/, made by LiveConversationTests with
-/// CLAUDIA_RECORD_FIXTURE), replayed through the client and the model. A
+/// RAP_RECORD_FIXTURE), replayed through the client and the model. A
 /// Claude Code update that changes its messages shows up here once a new
 /// recording is made with it.
 @MainActor

@@ -1,23 +1,27 @@
-# Claudia: plan
+# Rap: plan
 
 A slim, native macOS front end for Claude Code, built from the parts of
 Toasty worth keeping. Toasty (`~/Development/toasty`) stays untouched as the
 daily driver; nothing here may change it.
 
-Working name only. If the app is ever shared or published, rename it first:
-a Claude front end called "Claudia" could read as an Anthropic product.
+Named **Rap** (2026-12-16). It began as "Claudia", a working name dropped
+before sharing: a Claude front end called that could read as an Anthropic
+product. Renamed throughout (app, bundle IDs `com.martyvasquez.rap…`, settings
+keys, shell-integration variables, the GitHub repository); the milestone 0
+gate output and the recorded test fixture keep the old name as records. The
+local folder is still `~/Development/claudia`.
 
 ## Goals
 
 - **Simple.** Fewer features and less code than Toasty, on purpose.
-- **No Node, or no Claudia.** Milestone 0 proves Swift can run `claude`
+- **No Node, or no Rap.** Milestone 0 proves Swift can run `claude`
   without Node or the Agent SDK. If it can't, the project stops there.
 - **Lean, fast, refined.** Native Swift, macOS 26. Requirements for a user:
   macOS and Claude Code, nothing else. **No Node.js.**
 - **Keep the native conversation view.** It is the reason the app exists;
   the terminal is for terminal work, not for running agents.
 - **Few features, done well:** projects and groups, conversations,
-  terminal tabs, git. Dictation is not part of Claudia; it becomes its own
+  terminal tabs, git. Dictation is not part of Rap; it becomes its own
   global app.
 
 ## Design
@@ -134,7 +138,7 @@ is not used):
 | attention | `#ff9f0a` | needs input |
 | text | white 85% / secondary 55% / faint 40% | |
 
-### Differences from the canvas for Claudia
+### Differences from the canvas for Rap
 
 The canvas was drawn for Toasty, so some of it doesn't apply:
 
@@ -165,7 +169,7 @@ milestone needs them, trimming what they reference. Paths are in
 | Keep | From Toasty | Notes |
 |---|---|---|
 | App shell | `App/` (6.2k lines) | Trim: no browser, widgets, TeeUp, JetBrains handoff unless wanted. Sparkle updater can wait. |
-| Projects, groups, worktrees | `Workspaces/` (3.5k) | Toasty calls them workspaces; Claudia calls them projects, in the UI and in code. |
+| Projects, groups, worktrees | `Workspaces/` (3.5k) | Toasty calls them workspaces; Rap calls them projects, in the UI and in code. |
 | Terminal tabs | `Terminal/` (2.5k), `Vendor/GhosttyVt.xcframework`, `Resources/ShellIntegration` | `scripts/build-ghostty-vt.sh` |
 | Git | `Inspector/GitChanges.swift`, `GitActions.swift`, `DiffDocument.swift`, `DiffPage.swift`, `FilePage.swift`, `InspectorKit.swift` | |
 | Process tracking | `Processes/` (0.7k) | `ProcessReaper` tags a conversation's processes. |
@@ -182,7 +186,7 @@ Same tooling as Toasty: XcodeGen (`project.yml`), Swift 6, macOS 26.
 
 ## Architecture: Swift talks to `claude` directly
 
-No Node, no Agent SDK at runtime. Claudia starts the installed `claude` the
+No Node, no Agent SDK at runtime. Rap starts the installed `claude` the
 way the SDK does and exchanges newline-delimited JSON over stdin/stdout:
 
 ```
@@ -251,7 +255,7 @@ events) so a second agent can be added later without touching the views.
    - The long turn waited 11–21 s before its first text; likely thinking,
      which the gate doesn't count. Check thinking deltas reach the view.
    - The gate still identifies as the SDK (`CLAUDE_CODE_ENTRYPOINT=sdk-ts`,
-     `CLAUDE_AGENT_SDK_VERSION=0.3.319`). Decide whether Claudia keeps that.
+     `CLAUDE_AGENT_SDK_VERSION=0.3.319`). Decide whether Rap keeps that.
    - `claude` sent no other control requests and no cancels in these runs.
 1. **Skeleton.** `project.yml`, app shell, one window styled per Design
    (title bar tabs, project switcher), projects and groups, terminal
@@ -262,9 +266,9 @@ events) so a second agent can be added later without touching the views.
      window, and keep running while another project is shown. A project
      shows in one window at a time: opening it elsewhere brings its window
      forward (a terminal's view can only be in one place).
-   - **Projects are Claudia's own code** (`Claudia/Projects/`), not a trim
+   - **Projects are Rap's own code** (`Rap/Projects/`), not a trim
      of Toasty's `Workspaces/`, which reaches into nearly every Toasty
-     feature. The terminal (`Claudia/Terminal/`) is Toasty's, copied with
+     feature. The terminal (`Rap/Terminal/`) is Toasty's, copied with
      three references changed: cursor setting, page colour, preview links.
    - **The new tab** (not on the canvas): "Start a conversation" greyed out
      until milestone 2, "Open a terminal" on ⏎. Closing the last tab
@@ -288,34 +292,34 @@ events) so a second agent can be added later without touching the views.
    model and mode menus, interrupt, resume, images. Restore open tabs and
    their conversations on relaunch (nice to have: terminals reopen as
    fresh shells in the same folder; conversations resume by session id).
-   **In three steps:** (1) the client, (2) Claudia's own conversation
+   **In three steps:** (1) the client, (2) Rap's own conversation
    model, reusing Toasty's parsing of Claude Code's messages and
    transcripts but not its 2k-line model (TeeUp, widgets, preview tools,
    SDK fallback, Remote Control, quotes), (3) the views, per Mono,
    MonoPermission and MonoQuestion.
 
-   **Step 1, the client: done** (`Claudia/Agent/`). `ClaudeCodeSession`
+   **Step 1, the client: done** (`Rap/Agent/`). `ClaudeCodeSession`
    behind `AgentSession`, with the transport separate so tests can script
    it. 18 tests cover the SDK's rules (`Tests/AgentTests`), and a live test
-   (`CLAUDIA_LIVE=1`) runs the real `claude` through it: prompt, streaming,
+   (`RAP_LIVE=1`) runs the real `claude` through it: prompt, streaming,
    stop, resume. Found on the way: the user's settings can start sessions
    in `auto` mode, so the model must read the mode from `initialize`
    (`current_permission_mode`), not assume `default`. Debug builds can
-   record what `claude` writes, for replay tests (`ClaudiaRecordDir`).
+   record what `claude` writes, for replay tests (`RapRecordDir`).
 
-   **Step 2, the model: done** (`Claudia/Conversation/`, about 900 lines
+   **Step 2, the model: done** (`Rap/Conversation/`, about 900 lines
    against Toasty's 2k). `Conversation` holds the transcript, the turn
    (queued prompts, interrupt, prompts withdrawn if stopped before the
    agent starts), permission requests, model and mode; `MessageReader`
    is Toasty's parsing of Claude Code's messages, `Transcript` reads a
    saved session for resume. Tested through the real client over the
    scripted transport (12 tests), plus the plan's **recorded replays**:
-   `LiveConversationTests` records a real turn (`CLAUDIA_LIVE=1
-   CLAUDIA_RECORD_FIXTURE=…`) with account details and the user's setup
+   `LiveConversationTests` records a real turn (`RAP_LIVE=1
+   RAP_RECORD_FIXTURE=…`) with account details and the user's setup
    (skills, commands, hook output, paths) stripped, and `ReplayTests`
    replays it on every run. Re-record after a Claude Code update.
 
-   **Step 3, the views: built** (`Claudia/ConversationView/`). The
+   **Step 3, the views: built** (`Rap/ConversationView/`). The
    transcript per Mono (prompt rows, tool steps collapsed to one line that
    opens, replies with the design's Markdown, time under each turn), the
    request card per MonoPermission and MonoQuestion (and plan approval in
@@ -341,9 +345,9 @@ events) so a second agent can be added later without touching the views.
      The model menu uses the list saved from the last session that started
      (`ModelCatalog`); before any ever has, it says models appear after
      the first prompt.
-   - **Claudia identifies as the Agent SDK** (`sdk-ts`, the SDK version it
+   - **Rap identifies as the Agent SDK** (`sdk-ts`, the SDK version it
      copies), as T3 Code does by using the real SDK, plus
-     `CLAUDE_AGENT_SDK_CLIENT_APP=claudia`. Not a decision: update
+     `CLAUDE_AGENT_SDK_CLIENT_APP=rap`. Not a decision: update
      `ClaudeCodeSession.sdkVersion` when the rules are re-read from a newer SDK.
    - Not yet tried by hand: the question and plan cards, images in the app,
      the keyboard on the cards.
@@ -353,10 +357,10 @@ events) so a second agent can be added later without touching the views.
    place in the item menu where "Fork from here" will go.
 3. **Git.** Changes, diffs, git actions. Nothing else for now.
 
-   **Built** (2026-12-16). `Claudia/Git/` is Toasty's `GitChanges` (status
+   **Built** (2026-12-16). `Rap/Git/` is Toasty's `GitChanges` (status
    reads take no index lock and never prompt), its diff parser, and
    actions: commit (everything listed: staged, unstaged, new), commit and
-   push, push, pull, check remote. Nothing discards. `Claudia/GitView/` is
+   push, push, pull, check remote. Nothing discards. `Rap/GitView/` is
    the title-bar button (`main +3 ↑1`, hidden outside a repository), the
    popover per MonoGit, and **diffs as tabs**: a file in the popover opens
    its diff in a tab (`± name`), with ↑↓ to step through the changed files;
@@ -428,7 +432,7 @@ floating pane takes its place. Floats are saved with the tab. Not built
 
 ## File paths in conversations (2026-12-16)
 
-A path in Claude's replies (in backticks or not: `Claudia/App/x.swift`,
+A path in Claude's replies (in backticks or not: `Rap/App/x.swift`,
 `~/.claude.json`, `/abs/file:42`) is a link when the file exists (relative
 ones from the project's folder; `:line` ignored), keeping its colour, with a
 pointing hand. Click: shown in the Finder. Right-click: Show in Finder, Open
@@ -453,7 +457,7 @@ output aren't shown, and transcripts skip them). Names are saved.
 
 ## App icon
 
-`Claudia/Resources/Assets.xcassets/AppIcon.appiconset`: the four-point star
+`Rap/Resources/Assets.xcassets/AppIcon.appiconset`: the four-point star
 on a violet-to-blue gradient, every macOS size made from the 1024 px original.
 
 ## Testing
@@ -485,4 +489,4 @@ on a violet-to-blue gradient, every macOS size made from the 1024 px original.
   `codex app-server generate-json-schema --experimental --out <dir>`.
   Plan mode, user questions and dynamic tools are experimental there.
   Not before the Claude client is solid.
-- **Name**, before sharing it with anyone.
+- **Name**: settled as Rap (2026-12-16).

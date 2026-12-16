@@ -5,7 +5,7 @@
 #   scripts/build-ghostty-vt.sh [commit]
 #
 # The commit defaults to the one recorded in Vendor/GHOSTTY_VT_VERSION.
-# Sources come from a private clone in ~/Library/Caches/Claudia/ghostty
+# Sources come from a private clone in ~/Library/Caches/Rap/ghostty
 # (seeded from GitHub), never from another checkout. Needs Zig 0.17.
 set -euo pipefail
 
@@ -14,7 +14,7 @@ VERSION_FILE="$ROOT/Vendor/GHOSTTY_VT_VERSION"
 COMMIT=${1:-$(awk '/^commit/ {print $2}' "$VERSION_FILE" 2>/dev/null || true)}
 [[ -n "$COMMIT" ]] || { echo "usage: $0 <ghostty commit>" >&2; exit 1; }
 
-SRC="$HOME/Library/Caches/Claudia/ghostty"
+SRC="$HOME/Library/Caches/Rap/ghostty"
 if [[ ! -d "$SRC/.git" ]]; then
   mkdir -p "${SRC:h}"
   git clone --filter=blob:none --no-checkout https://github.com/ghostty-org/ghostty.git "$SRC"

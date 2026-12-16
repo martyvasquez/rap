@@ -2,13 +2,13 @@ import Foundation
 import Testing
 
 /// A real turn through the conversation model and the installed `claude`
-/// (CLAUDIA_LIVE=1). With CLAUDIA_RECORD_FIXTURE=<path> it also saves what
+/// (RAP_LIVE=1). With RAP_RECORD_FIXTURE=<path> it also saves what
 /// Claude Code wrote, home folder scrubbed, as a replay fixture.
 @MainActor
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["RAP_LIVE"] == "1"))
 struct LiveConversationTests {
     @Test func aTurnWithAToolCall() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-live-\(UUID().uuidString.prefix(8))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-live-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let recorder = Recorder()
         let c = Conversation(cwd: dir.path, pickedModel: "haiku", makeSession: { cwd, launch in
@@ -35,7 +35,7 @@ struct LiveConversationTests {
         #expect(!c.items.contains { $0.kind == .error })
         await c.stop()
 
-        if let path = ProcessInfo.processInfo.environment["CLAUDIA_RECORD_FIXTURE"] {
+        if let path = ProcessInfo.processInfo.environment["RAP_RECORD_FIXTURE"] {
             try recorder.save(to: path, scrubbing: [dir.path, dir.resolvingSymlinksInPath().path, NSHomeDirectory(), NSUserName()])
         }
     }
@@ -110,13 +110,13 @@ final class RecordingTransport: AgentTransport {
     func signal(_ sig: Int32) { inner.signal(sig) }
 }
 
-/// "Fork from here" against the installed `claude` (CLAUDIA_LIVE=1): the
+/// "Fork from here" against the installed `claude` (RAP_LIVE=1): the
 /// fork knows what came before its cut and nothing after it.
 @MainActor
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["RAP_LIVE"] == "1"))
 struct LiveForkTests {
     @Test func aForkRemembersUpToItsCut() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-livefork-\(UUID().uuidString.prefix(8))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-livefork-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         func turn(_ c: Conversation, _ text: String) async throws {
             let before = c.items.filter { $0.endsTurn }.count

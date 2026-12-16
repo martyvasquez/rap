@@ -1,0 +1,102 @@
+import Foundation
+
+/// The environment Claude Code runs with in a conversation tab: the user's
+/// login-shell environment, as a terminal tab has it, so PATH (MCP servers,
+/// hook commands, the tools Claude runs), API keys and the like match the
+/// CLI. Looked up once per launch, off the main thread. (From Toasty's
+/// ClaudeAgent.swift, without Node.)
+nonisolated enum ClaudeEnvironment {
+    struct Resolved: Sendable {
+        let variables: [String: String]
+        /// The `claude` executable, nil if it isn't installed.
+        let claude: String?
+    }
+
+    @MainActor private static var cached: Resolved?
+    @MainActor private static var waiters: [(Resolved) -> Void] = []
+
+    /// Calls back on the main actor. A missing `claude` isn't cached, so
+    /// installing it doesn't need a relaunch.
+    @MainActor
+    static func resolve(_ completion: @escaping (Resolved) -> Void) {
+        if let cached { completion(cached); return }
+        waiters.append(completion)
+        guard waiters.count == 1 else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let vars = loginShellEnvironment()
+            let found = Resolved(variables: vars, claude: findClaude(in: vars))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if found.claude != nil { cached = found }
+                    let w = waiters
+                    waiters = []
+                    w.forEach { $0(found) }
+                }
+            }
+        }
+    }
+
+    /// Variables that describe Rap's own process or terminal, not the
+    /// user's environment.
+    private static let dropped: Set<String> = [
+        "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM", "COLORTERM", "TERMINFO",
+        "SHLVL", "_", "OLDPWD", "PWD", "XPC_SERVICE_NAME", "XPC_FLAGS",
+        "__CF_USER_TEXT_ENCODING", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT",
+    ]
+
+    static func loginShellEnvironment() -> [String: String] {
+        var base = ProcessInfo.processInfo.environment
+        let shell = base["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        let marker = "__RAP_ENV_\(UUID().uuidString)__"
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        // Interactive + login, like a terminal tab, so .zshrc is read. A
+        // marker first: rc files may print too.
+        p.arguments = ["-i", "-l", "-c", "printf '%s' '\(marker)'; /usr/bin/env -0"]
+        p.environment = base.filter { !dropped.contains($0.key) && !$0.key.hasPrefix("GHOSTTY_") }
+        // In the home folder, like a new terminal window (version managers
+        // pick by folder).
+        p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+
+        var result: [String: String] = [:]
+        do {
+            try p.run()
+            final class Box: @unchecked Sendable { var data = Data() }
+            let box = Box()
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global().async {
+                box.data = out.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+            if group.wait(timeout: .now() + 8) == .timedOut {
+                p.terminate()
+            } else if let s = String(data: box.data, encoding: .utf8), let r = s.range(of: marker) {
+                for entry in s[r.upperBound...].split(separator: "\0") {
+                    guard let eq = entry.firstIndex(of: "=") else { continue }
+                    result[String(entry[..<eq])] = String(entry[entry.index(after: eq)...])
+                }
+            }
+        } catch {}
+
+        if result["PATH"] == nil {
+            let extra = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+            base["PATH"] = (extra + [base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+            result = base
+        }
+        return result.filter { !dropped.contains($0.key) && !$0.key.hasPrefix("GHOSTTY_") }
+    }
+
+    /// The first `claude` on PATH, then in the usual install places.
+    static func findClaude(in env: [String: String]) -> String? {
+        let fm = FileManager.default
+        var dirs = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        dirs += ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
+        return dirs.map { ($0 as NSString).appendingPathComponent("claude") }.first { fm.isExecutableFile(atPath: $0) }
+    }
+}

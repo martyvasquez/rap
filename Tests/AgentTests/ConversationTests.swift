@@ -4,7 +4,7 @@ import Testing
 
 /// The conversation model, driven through the real client over a scripted
 /// transport: what Claude Code would write goes in, the transcript and what
-/// Claudia wrote back come out.
+/// Rap wrote back come out.
 @MainActor
 @Suite struct ConversationTests {
     let transport = ScriptedTransport()
@@ -208,7 +208,7 @@ import Testing
     }
 
     @Test func savedTranscriptIsShownOnResume() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-config-\(UUID().uuidString.prefix(6))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-config-\(UUID().uuidString.prefix(6))")
         let project = dir.appendingPathComponent("projects/-tmp-x")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let entries: [JSONObject] = [
@@ -286,7 +286,7 @@ final class Gate {
     }
 
     @Test func aForkShowsHistoryUpToItsReplyAndBecomesItsOwnSession() async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-fork-\(UUID().uuidString.prefix(6))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-fork-\(UUID().uuidString.prefix(6))")
         let project = dir.appendingPathComponent("projects/-tmp-y")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let entries: [JSONObject] = [
@@ -319,7 +319,7 @@ final class Gate {
 
 /// File paths in replies, found only when they exist.
 @Suite struct FileLinksTests {
-    let files: Set<String> = ["/proj/Claudia/App/Theme.swift", "/proj/README.md", "/home/u/.claude.json", "/abs/file.txt"]
+    let files: Set<String> = ["/proj/Rap/App/Theme.swift", "/proj/README.md", "/home/u/.claude.json", "/abs/file.txt"]
 
     private func links(_ text: String) -> [String] {
         let ns = text as NSString
@@ -328,7 +328,7 @@ final class Gate {
     }
 
     @Test func relativeAbsoluteAndNamedFiles() {
-        #expect(links("Changed Claudia/App/Theme.swift and README.md.") == ["Claudia/App/Theme.swift", "README.md"])
+        #expect(links("Changed Rap/App/Theme.swift and README.md.") == ["Rap/App/Theme.swift", "README.md"])
         #expect(links("See /abs/file.txt:42, then go on") == ["/abs/file.txt:42"])
         #expect(links("Your ~/.claude.json has it") == ["~/.claude.json"])
     }
@@ -336,10 +336,10 @@ final class Gate {
     @Test func wordsAndMissingFilesAreLeftAlone() {
         #expect(links("This is v2.1.348 and a/b testing of e.g. things") == [])
         #expect(links("Open https://example.com/a.html now") == [])
-        #expect(links("Claudia/Missing.swift") == [])
+        #expect(links("Rap/Missing.swift") == [])
     }
 
     @Test func lineSuffixesResolveToTheFile() {
-        #expect(FileLinks.resolve("Claudia/x.swift:12:3", root: "/r") == "/r/Claudia/x.swift")
+        #expect(FileLinks.resolve("Rap/x.swift:12:3", root: "/r") == "/r/Rap/x.swift")
     }
 }

@@ -2,15 +2,15 @@ import Foundation
 import Testing
 
 /// The client against the installed `claude`: the milestone 0 gate, run
-/// through Claudia's own client. Real model calls on Haiku (a few cents),
-/// so only when asked: `CLAUDIA_LIVE=1`.
+/// through Rap's own client. Real model calls on Haiku (a few cents),
+/// so only when asked: `RAP_LIVE=1`.
 @MainActor
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLAUDIA_LIVE"] == "1"))
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["RAP_LIVE"] == "1"))
 struct LiveClaudeTests {
     @Test func aTurnWithAPermissionPromptThenResume() async throws {
         let env = ClaudeEnvironment.loginShellEnvironment()
         let claude = try #require(ClaudeEnvironment.findClaude(in: env))
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claudia-live-\(UUID().uuidString.prefix(8))")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rap-live-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let session = ClaudeCodeSession(claude: claude, cwd: dir.path, resume: nil, environment: env)
