@@ -144,13 +144,14 @@ The canvas was drawn for Toasty, so some of it doesn't apply:
 
 - **Leave out** the Dictate button in the composer. "Remove from Toasty"
   becomes "Remove".
-- **Status dots: undecided, later.** The canvas puts them on project rows
-  and the pill (orange needs input, blue finished). Leave them out of the
-  first milestones and decide once conversations run. If they come back,
-  they come from the app's own sessions, not from Toasty's
-  transcript-reading activity code. Planned, with notifications, a Dock
-  badge, sounds and an activity popover after Rex, in
-  [`docs/ACTIVITY.md`](docs/ACTIVITY.md) (2026-12-16, not started).
+- **Status dots: decided (2026-12-17), not as the canvas drew them.** No
+  dots on project rows or the pill. Instead, after Rex: a spinner on a tab
+  (and pane header) while Claude works, and a notifications dropdown under
+  the eye in the title bar (⌘J) listing Attention, Error, Done (each with
+  its own sound, chosen in Settings) and Working; ⌘1…⌘9 go to one. Built
+  from Rap's own sessions, not Toasty's transcript-reading activity code.
+  Details and what's next (OSC 7501 for terminals, macOS notifications, the
+  Dock badge) in [`docs/ACTIVITY.md`](docs/ACTIVITY.md).
 - **"Message drafted by Claude"** in the Git popover (wanted after all,
   2026-12-16): drafted when the popover opens with changes and no message,
   by a one-off `claude -p` on Haiku with no tools, hooks, MCP servers or
@@ -339,8 +340,8 @@ events) so a second agent can be added later without touching the views.
    - **No key hints under the composer** (removed 2026-12-16 as clutter):
      the tooltips name the keys (send ⏎, stop esc, mode ⇧⇥).
    - **The mode** shows as a word left of the model menu, coloured by mode.
-   - **Tab labels:** orange while Claude waits on you, brighter while it
-     works; no dots.
+   - **Tab labels:** orange while Claude waits on you, brighter with a
+     spinner for its icon while it works; no dots (see Status dots above).
    - **The agent starts on the first prompt**, not when a tab is shown:
      starting `claude` runs the user's SessionStart hooks and MCP servers,
      which looking at a tab shouldn't do (T3 Code avoids it the same way).
