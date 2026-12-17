@@ -14,6 +14,7 @@ import Testing
         events = EventLog()
         let log = events
         session.onEvent = { log.all.append($0) }
+        session.onMessage = { log.messages.append($0) }
         transport.answers["initialize"] = [
             "claude_code_version": "2.1.348",
             "models": [["value": "opus", "displayName": "Opus 5.5", "description": "Most capable"]],
@@ -27,7 +28,8 @@ import Testing
         var permissionRequests: [PermissionRequest] {
             all.compactMap { if case .permissionRequest(let r) = $0 { r } else { nil } }
         }
-        var messages: [JSONObject] { all.compactMap { if case .message(let m) = $0 { m } else { nil } } }
+        /// Stream messages as Claude Code wrote them (onMessage).
+        var messages: [JSONObject] = []
     }
 
     private func canUseTool(_ id: String, tool: String = "Write", toolUseID: String = "toolu_1") -> JSONObject {
@@ -238,7 +240,7 @@ import Testing
     @Test func pendingRequestsFailWhenTheProcessExits() async throws {
         _ = try await session.start()
         let s = session
-        let usage = Task { _ = try await s.contextUsage() }   // never answered
+        let usage = Task { _ = try await s.contextPercent() }   // never answered
         await settle()
         transport.exit(0)
         await #expect(throws: AgentError.self) { try await usage.value }

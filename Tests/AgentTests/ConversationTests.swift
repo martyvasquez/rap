@@ -376,7 +376,7 @@ import Testing
         transport.feed(["type": "result", "subtype": "success", "is_error": false, "result": "Session renamed to: heading-rename"])
         await settle()
         #expect(conversation.items.count == before)
-        #expect(conversation.phase == .idle && conversation.silentCommands == 0)
+        #expect(conversation.phase == .idle)
     }
 
     @Test func savedTranscriptIsShownOnResume() throws {

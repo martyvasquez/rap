@@ -13,13 +13,16 @@ protocol AgentSession: AnyObject {
     /// A prompt. `uuid` comes back on the echo, so the model can tell its
     /// own prompts from ones sent elsewhere.
     func send(text: String, images: [AgentImage], uuid: String)
+    /// Names the session, if the agent keeps names (the `rename` capability).
+    func rename(_ name: String)
     func interrupt() async throws
     func respond(to request: PermissionRequest, with decision: PermissionDecision)
     func setModel(_ model: String?) async throws
     /// Returns the mode in effect, which isn't always the one asked for.
     func setPermissionMode(_ mode: String) async throws -> String?
     func stopTask(_ id: String) async throws
-    func contextUsage() async throws -> JSONObject
+    /// How full the context window is, 0–100 (nil if the agent can't say).
+    func contextPercent() async throws -> Double?
     /// Remote Control (as /remote-control in the CLI): the session can be
     /// continued from claude.ai or the Claude app. Turned on, returns the
     /// session's link on claude.ai.
@@ -39,9 +42,8 @@ struct AgentLaunch: Equatable {
 }
 
 enum AgentEvent {
-    /// A message from Claude Code's stream (system, assistant, user,
-    /// stream_event, result, …), as Claude Code wrote it.
-    case message(JSONObject)
+    /// What the agent reports, in Rap's terms (the adapter translated it).
+    case update(AgentUpdate)
     case permissionRequest(PermissionRequest)
     /// Claude Code withdrew a request (answered elsewhere, or the turn ended).
     case permissionCancelled(id: String)

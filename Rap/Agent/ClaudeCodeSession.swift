@@ -12,6 +12,10 @@ import Foundation
 /// `initialize` response; host-only frames dropped; the shutdown order.
 final class ClaudeCodeSession: AgentSession {
     var onEvent: ((AgentEvent) -> Void)?
+    /// Every stream message as Claude Code wrote it (for tests and recording).
+    var onMessage: ((JSONObject) -> Void)?
+    /// Claude Code's messages as Rap's updates.
+    private let translator = ClaudeTranslator(live: true)
 
     private let transport: AgentTransport
     private var nextRequest = 0
@@ -122,8 +126,17 @@ final class ClaudeCodeSession: AgentSession {
         }
         if !text.isEmpty { content.append(["type": "text", "text": text]) }
         let body: Any = content.count == 1 && images.isEmpty ? text : content
+        translator.sending(text, uuid: uuid)
         write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
                "message": ["role": "user", "content": body]])
+    }
+
+    /// As /rename in the CLI; its echo, output and result aren't shown.
+    func rename(_ name: String) {
+        let uuid = UUID().uuidString.lowercased()
+        translator.renaming(uuid: uuid)
+        write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
+               "message": ["role": "user", "content": "/rename \(name)"]])
     }
 
     func interrupt() async throws { _ = try await request(["subtype": "interrupt"]) }
@@ -146,8 +159,9 @@ final class ClaudeCodeSession: AgentSession {
 
     func stopTask(_ id: String) async throws { _ = try await request(["subtype": "stop_task", "task_id": id]) }
 
-    func contextUsage() async throws -> JSONObject {
-        try await request(["subtype": "get_context_usage", "detail": "summary"])
+    func contextPercent() async throws -> Double? {
+        let usage = try await request(["subtype": "get_context_usage", "detail": "summary"])
+        return usage["percentage"] as? Double ?? (usage["percentage"] as? Int).map(Double.init)
     }
 
     func setRemoteControl(_ enabled: Bool, name: String?) async throws -> URL? {
@@ -240,7 +254,8 @@ final class ClaudeCodeSession: AgentSession {
         default:
             if m["sdk_host_only"] as? Bool == true { return }
             if m["type"] as? String == "result" { lastResultWasError = m["is_error"] as? Bool == true }
-            onEvent?(.message(m))
+            onMessage?(m)
+            for update in translator.translate(m) { onEvent?(.update(update)) }
         }
     }
 

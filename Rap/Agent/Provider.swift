@@ -17,6 +17,8 @@ protocol Provider: AnyObject {
     var modes: [AgentMode] { get }
     /// A new session (resumed or forked per `launch`).
     func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession
+    /// A saved session's history (up to and including `upTo`, for a fork).
+    func history(sessionID: String, upTo: String?) -> AgentHistory?
 }
 
 /// What a provider can do; a control shows only when its capability does.
@@ -91,4 +93,6 @@ final class ClaudeProvider: Provider {
         guard let claude = env.claude else { throw AgentError.notInstalled }
         return ClaudeCodeSession(claude: claude, cwd: cwd, launch: launch, environment: env.variables)
     }
+
+    func history(sessionID: String, upTo: String?) -> AgentHistory? { ClaudeHistory.read(sessionID, upTo: upTo) }
 }

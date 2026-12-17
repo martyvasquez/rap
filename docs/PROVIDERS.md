@@ -306,9 +306,8 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
 ## Proposed order
 
 - **P0. This inventory** (done when agreed).
-- **P1. Neutral layer, Claude only** (in progress: the slash menu and
-  context usage, and `Provider` with capabilities and modes, are built;
-  neutral events next): `Provider`, capabilities, neutral
+- **P1. Neutral layer, Claude only** (**done** 2026-12-17; what was built
+  is below the list): `Provider`, capabilities, neutral
   events, namespaced models, the provider in saved tabs. Nothing visible
   changes; **pass: every Claude row still passes, all replays green.**
   Also build the two half-done Claude features (slash commands, context
@@ -319,6 +318,29 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
+
+### P1 as built (2026-12-17)
+
+- `Provider` (`Rap/Agent/Provider.swift`): id, names, capabilities,
+  modes, `makeSession`, `history`. `ClaudeProvider` is the only one.
+- `AgentUpdate` (`Rap/Agent/AgentUpdate.swift`): what an agent reports, in
+  Rap's terms. `Conversation` reads only these
+  (`ConversationUpdates.swift`), live and from history.
+- `ClaudeTranslator`: Claude Code's messages as updates, with the
+  Claude-only rules (its message types, tagged slash commands, placeholder
+  replies, the echo of Rap's prompts, the silent `/rename`, now the
+  session's `rename`). `ClaudeHistory` reads its transcript files.
+  MessageReader.swift and Transcript.swift are gone.
+- Tool steps carry a neutral `ToolKind` and title beside the provider's own
+  name and input (which Claude's tool views still read).
+- Sessions report context usage as a percentage.
+- Checked: 97 tests (the recorded replays included), and in Rap Debug a
+  live tool turn and the same conversation restored after relaunch.
+- **Still Claude-shaped, for P3:** `PermissionRequest` and
+  `PermissionDecision` (Claude's tool name and input, its "always allow"
+  rule suggestions; ACP and Codex offer a list of choices instead), and
+  `AgentInfo`'s Remote Control fields. Codex's adapter is the time to shape
+  them, with two real protocols to fit.
 
 ## Decided (2026-12-17)
 

@@ -118,14 +118,10 @@ final class Conversation: ObservableObject, Identifiable {
     private var pendingMode: String?
     private var stopping = false
 
-    /// A name waiting to be sent to Claude Code (/rename) when it's idle.
+    /// A name waiting to be sent to the agent when it's idle.
     internal var pendingName: String?
-    /// /rename commands sent by Rap: their echo and output aren't shown.
-    internal var silentCommands = 0
 
-    // Turn bookkeeping (see MessageReader.swift)
-    /// Prompts sent from here, until Claude Code echoes them.
-    internal var sentPrompts: Set<String> = []
+    // Turn bookkeeping (see ConversationUpdates.swift)
     /// Prompts Claude Code hasn't taken up yet (it queues them while busy).
     internal var waitingPrompts: Set<String> = []
     internal var queuedItems: [String: ConversationItem] = [:]
@@ -133,8 +129,8 @@ final class Conversation: ObservableObject, Identifiable {
     internal var turnPrompt: String?
     internal var interrupted = false
     internal var resultCount = 0
-    internal var streaming: [Int: ConversationItem] = [:]
-    internal var streamingMessageID: String?
+    /// Blocks streaming in, by the adapter's block id.
+    internal var streaming: [String: ConversationItem] = [:]
     internal var tools: [String: ConversationItem] = [:]
     internal var informational: [String: ConversationItem] = [:]
 
@@ -224,10 +220,11 @@ final class Conversation: ObservableObject, Identifiable {
         post(text, images: images)
     }
 
-    /// Names the conversation, and its Claude Code session (as /rename does),
-    /// now if Claude is idle, else as soon as it is.
+    /// Names the conversation, and its agent's session if it keeps names
+    /// (Claude Code's /rename), now if it's idle, else as soon as it is.
     func rename(_ name: String) {
         title = name
+        guard provider.capabilities.contains(.rename) else { return }
         pendingName = name
         sendPendingName()
     }
@@ -235,10 +232,7 @@ final class Conversation: ObservableObject, Identifiable {
     internal func sendPendingName() {
         guard let name = pendingName, let session, isReady, phase == .idle, !turnRunning, requests.isEmpty else { return }
         pendingName = nil
-        let uuid = UUID().uuidString.lowercased()
-        sentPrompts.insert(uuid)
-        silentCommands += 1
-        session.send(text: "/rename \(name)", images: [], uuid: uuid)
+        session.rename(name)
     }
 
     /// Puts the keyboard back in the message (after a comment).
@@ -250,7 +244,6 @@ final class Conversation: ObservableObject, Identifiable {
         item.images = images
         items.append(item)
         let uuid = UUID().uuidString.lowercased()
-        sentPrompts.insert(uuid)
         if turnRunning {
             // Claude is busy: Claude Code queues it.
             item.queued = true
@@ -311,7 +304,6 @@ final class Conversation: ObservableObject, Identifiable {
         let withdrawn = pendingPrompts
         pendingPrompts = []
         for p in withdrawn {
-            sentPrompts.remove(p.uuid)
             waitingPrompts.remove(p.uuid)
         }
         items.removeAll { item in withdrawn.contains { $0.item === item } }
@@ -462,7 +454,7 @@ final class Conversation: ObservableObject, Identifiable {
             let stillRunning = session
             session = nil
             if let stillRunning { await stillRunning.stop() }
-            for p in pendingPrompts { sentPrompts.remove(p.uuid); waitingPrompts.remove(p.uuid) }
+            for p in pendingPrompts { waitingPrompts.remove(p.uuid) }
             pendingPrompts = []
             turnRunning = false
             turnStarted = nil
@@ -486,8 +478,7 @@ final class Conversation: ObservableObject, Identifiable {
     func refreshContextUsage() {
         guard let session, isReady else { return }
         Task { [weak self] in
-            guard let usage = try? await session.contextUsage() else { return }
-            let p = usage["percentage"] as? Double ?? (usage["percentage"] as? Int).map(Double.init)
+            guard let p = try? await session.contextPercent() else { return }
             self?.contextPercent = p
         }
     }
@@ -495,8 +486,8 @@ final class Conversation: ObservableObject, Identifiable {
     /// Everything the agent reports.
     func handle(_ event: AgentEvent) {
         switch event {
-        case .message(let m):
-            read(m, live: true)
+        case .update(let u):
+            apply(u, live: true)
         case .permissionRequest(let r):
             requests.append(Request(permission: r))
             alerts.send(.attention)
