@@ -160,7 +160,7 @@ private struct AgentsSection: View {
                 DefaultModeRow(provider: p)
             }
         } footer: {
-            Text("Rap needs one of these. Permissions come from each agent's own settings, the same in every project unless a project overrides them; Open… shows the file.")
+            Text("Rap needs one of these. A default permission chosen here is written to the agent's own settings (a backup is kept beside the file), so it holds in every project, in Rap and in a terminal, unless a project overrides it.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { status.refresh() }
@@ -187,47 +187,77 @@ private struct AgentsSection: View {
     }
 }
 
-/// An agent's default permission mode: the mode new conversations start
-/// in, where it comes from (its own settings file, or its built-in
-/// default), and the front project's own if it overrides it. "Open…" opens
-/// the file to change it; Rap doesn't write the agents' settings itself.
+/// An agent's default permission mode, chosen from a menu: it's written to
+/// the agent's own user-level settings (every project, in Rap and in a
+/// terminal), then read back so the menu shows what's really in force. The
+/// built-in default removes the setting. A project overriding it is noted;
+/// Open… shows the file.
 private struct DefaultModeRow: View {
     let provider: Provider
+    @State private var current: DefaultMode?
+    @State private var problem: String?
+
+    /// The agent's mode when nothing is set.
+    private var builtIn: String { provider.id == "claude" ? "default" : "auto" }
 
     var body: some View {
-        let user = provider.defaultMode(cwd: nil)
         let project = AppDelegate.shared.frontProject
         let here = project.flatMap { provider.defaultMode(cwd: $0.path) }
-        LabeledContent {
-            HStack(spacing: 8) {
-                if let file = user?.file ?? editableFile {
-                    Button("Open…") { open(file) }.controlSize(.small)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Picker(selection: Binding(get: { current?.file == nil ? "" : current?.mode ?? "" }, set: choose)) {
+                    Text("Built-in default (\(name(builtIn)))").tag("")
+                    Divider()
+                    ForEach(provider.defaultModeChoices, id: \.id) { Text($0.name).tag($0.id) }
+                    // A mode set in the file that isn't in the menu still shows.
+                    if let c = current, c.file != nil, !provider.defaultModeChoices.contains(where: { $0.id == c.mode }) {
+                        Text(name(c.mode)).tag(c.mode)
+                    }
+                } label: {
+                    Text("\(provider.productName) default permissions")
+                    Text(source).font(.caption).foregroundStyle(.secondary)
                 }
+                Button("Open…") { open(current?.file ?? editableFile) }.controlSize(.small)
             }
-        } label: {
-            Text("\(provider.productName) default permissions")
-            Text(describe(user)).font(.caption).foregroundStyle(.secondary)
             if let here, here.fromProject, let project {
-                Text("In \(project.name): \(describe(here)) (this project overrides it)")
+                Text("In \(project.name): \(name(here.mode)), from its own \((here.file.map { ($0 as NSString).lastPathComponent }) ?? "settings") (this project overrides it)")
                     .font(.caption).foregroundStyle(.orange)
             }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         }
+        .onAppear { current = provider.defaultMode(cwd: nil) }
     }
 
-    /// "Auto mode · from ~/.claude/settings.json".
-    private func describe(_ d: DefaultMode?) -> String {
-        guard let d else { return "Unknown" }
-        let name = provider.modes.first { $0.id == d.mode }?.name ?? d.mode
-        guard let file = d.file else { return "\(name) · \(provider.productName)’s built-in default" }
-        return "\(name) · from \((file as NSString).abbreviatingWithTildeInPath)"
+    private func name(_ mode: String) -> String { provider.modes.first { $0.id == mode }?.name ?? mode }
+
+    private var source: String {
+        guard let file = current?.file else { return "Not set: \(provider.productName)’s built-in default · every project" }
+        return "From \((file as NSString).abbreviatingWithTildeInPath) · every project, in Rap and in a terminal"
     }
 
-    /// Where the default would go when it isn't set yet.
-    private var editableFile: String? {
-        switch provider.id {
-        case "claude": ClaudeProvider.userSettingsFile
-        case "codex": CodexProvider.configFile
-        default: nil
+    private var editableFile: String {
+        provider.id == "codex" ? CodexProvider.configFile : ClaudeProvider.userSettingsFile
+    }
+
+    /// Writes it, after asking for the modes that never ask.
+    private func choose(_ id: String) {
+        let mode = id.isEmpty ? nil : id
+        if let mode, ["bypassPermissions", "full-access"].contains(mode) {
+            let alert = NSAlert()
+            alert.messageText = "Make \(name(mode)) the default for every project?"
+            alert.informativeText = "\(provider.productName) will run commands and change files without asking, in every project, in Rap and in a terminal."
+            alert.addButton(withTitle: "Make It the Default")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        do {
+            try provider.setDefaultMode(mode)
+            let now = provider.defaultMode(cwd: nil)
+            current = now
+            // Read back: say so if what's in force isn't what was chosen.
+            problem = now?.mode == (mode ?? builtIn) ? nil : "The setting didn’t take: \(provider.productName) reads “\(now.map { name($0.mode) } ?? "?")”."
+        } catch {
+            problem = error.localizedDescription
         }
     }
 

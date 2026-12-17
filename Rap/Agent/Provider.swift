@@ -27,6 +27,11 @@ protocol Provider: AnyObject {
     /// The mode new conversations start in, from the agent's own settings
     /// (a project's if `cwd` has its own), and where that comes from.
     func defaultMode(cwd: String?) -> DefaultMode?
+    /// Changes the agent's own default (its user-level settings, every
+    /// project); nil: back to its built-in default.
+    func setDefaultMode(_ mode: String?) throws
+    /// The modes that make sense as a default for every project.
+    var defaultModeChoices: [AgentMode] { get }
 }
 
 /// An agent's default permission mode and its source.
@@ -59,6 +64,13 @@ extension Provider {
     func loadHistory(sessionID: String, upTo: String?, cwd: String) async -> AgentHistory? {
         history(sessionID: sessionID, upTo: upTo)
     }
+
+    func setDefaultMode(_ mode: String?) throws {
+        throw AgentError.refused("Rap can’t change \(productName)’s default.")
+    }
+
+    /// Every mode except those only shown when a session is in them.
+    var defaultModeChoices: [AgentMode] { modes.filter { !$0.whenOffered || $0.id == "auto" } }
 }
 
 /// What a provider can do; a control shows only when its capability does.
@@ -158,6 +170,10 @@ final class ClaudeProvider: Provider {
             return DefaultMode(mode: mode, file: f, fromProject: project)
         }
         return DefaultMode(mode: "default", file: nil)
+    }
+
+    func setDefaultMode(_ mode: String?) throws {
+        try AgentSettingsFile.setClaudeDefaultMode(mode, file: Self.userSettingsFile)
     }
 
     /// Where the user's default lives (to open it from Settings).
@@ -280,6 +296,19 @@ final class CodexProvider: Provider {
         guard approval != nil || sandbox != nil else { return nil }
         return mode(approval: approval ?? "on-request", sandbox: sandbox ?? "workspace-write") ?? "auto"
     }
+
+    func setDefaultMode(_ mode: String?) throws {
+        let c = mode.flatMap { Self.configValues[$0] }
+        try AgentSettingsFile.setCodexDefault(approval: c?.approval, sandbox: c?.sandbox, file: Self.configFile)
+    }
+
+    /// Each mode as config.toml spells it.
+    static let configValues: [String: (approval: String, sandbox: String)] = [
+        "untrusted": ("untrusted", "workspace-write"),
+        "auto": ("on-request", "workspace-write"),
+        "read-only": ("on-request", "read-only"),
+        "full-access": ("never", "danger-full-access"),
+    ]
 
     static var configFile: String {
         ((ProcessInfo.processInfo.environment["CODEX_HOME"] ?? (NSHomeDirectory() as NSString).appendingPathComponent(".codex"))
