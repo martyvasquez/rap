@@ -209,6 +209,17 @@ so programs know Rap understands it. Follow the protocol's rules (read the
 spec in Rex's docs first): a record survives its program's exit so a
 `done` or `error` reported just before exiting is still shown.
 
+**Terminal notifications (OSC 9, OSC 777)**, a separate, simpler path, in
+the same phase. Rex's docs list the setting "Terminal notifications: Let
+programs send native notifications with OSC 9 or OSC 777" (confirmed
+2026-12-17). These are the older conventions many programs already use:
+`ESC ] 9 ; message BEL` (iTerm2's) and `ESC ] 777 ; notify ; title ; body
+BEL` (rxvt's). Rap would show each as a macOS notification (title: the
+terminal's name, or the one given), clicking it opens that terminal; on by
+default, a switch in Settings. Unlike OSC 7501 they carry only a message,
+no state, so they don't feed the spinner or the dropdown. They need the
+macOS notifications permission, asked for the first time one arrives.
+
 ## Order
 
 A1 and A3 first (small, all from `Conversation`), then A2, A4 and A5, then
