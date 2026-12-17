@@ -330,9 +330,12 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   "Yes, and don't ask again for <command>" (Codex's exec-policy
   amendment); Settings ▸ Agents fixes each agent (install or update, sign
   in) in a Rap terminal, and checks again when it's back.
-  **Waiting on a decision:** plan mode and questions need Codex's
-  experimental API (`turn/start.collaborationMode requires experimentalApi
-  capability`; `request_user_input` is marked experimental too).)
+  **Decided (2026-12-17): wait for Codex to make them stable.** Plan mode
+  and questions need Codex's experimental API (`turn/start.collaborationMode
+  requires experimentalApi capability`; `request_user_input` is marked
+  experimental too), which can change between releases. Rap doesn't opt
+  in; both stay hidden. The per-release drift check should note when
+  they leave experimental.)
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
