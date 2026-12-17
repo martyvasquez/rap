@@ -60,7 +60,8 @@ struct ModelPickerButton: View {
 /// showed, 2026-12-17): the agents down the left, the chosen agent's models
 /// in the middle (search, ⌘1…⌘9, "Show more"), the highlighted model's
 /// reasoning levels on the right. Choosing another agent before the first
-/// prompt switches the tab; after it, continues in a new tab.
+/// prompt switches the tab; after it, continues in a new tab. Keys: ←/→
+/// between the columns, ↑/↓ within one, ⇥/⇧⇥ the next agent, ⏎ to choose.
 struct ModelPicker: View {
     @ObservedObject var conversation: Conversation
     let actions: ModelPickerActions
@@ -76,6 +77,10 @@ struct ModelPicker: View {
     @State private var highlighted: String?
     @State private var expanded = false
     @FocusState private var searchFocused: Bool
+    /// Where the arrow keys are: ←/→ move between the columns.
+    enum Column { case agents, models, reasoning }
+    @State private var column: Column = .models
+    @State private var highlightedEffort: String?
 
     private var agents: [Provider] {
         let offered = status.offered
@@ -125,18 +130,13 @@ struct ModelPicker: View {
     private var rail: some View {
         VStack(spacing: 6) {
             ForEach(agents, id: \.id) { p in
-                Button {
-                    agentID = p.id
-                    search = ""
-                    expanded = false
-                    highlighted = p.id == conversation.provider.id ? conversation.currentModel?.value : nil
-                } label: {
+                Button { select(p) } label: {
                     AgentGlyph(provider: p, size: 18)
                         .frame(width: 34, height: 34)
                         .background(p.id == agent.id ? Theme.pillOpen : .clear, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(alignment: .leading) {
-                            if p.id == conversation.provider.id {
-                                Capsule().fill(Theme.accent).frame(width: 2, height: 16).offset(x: -6)
+                        .overlay {
+                            if p.id == agent.id, column == .agents {
+                                RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.secondary.opacity(0.6), lineWidth: 1)
                             }
                         }
                         .contentShape(Rectangle())
@@ -159,8 +159,15 @@ struct ModelPicker: View {
                 TextField("", text: $search, prompt: Text("Search \(agent.agentName) models…").foregroundStyle(Theme.faint))
                     .textFieldStyle(.plain).font(Theme.control).foregroundStyle(Theme.text)
                     .focused($searchFocused)
-                    .onKeyPress(.downArrow) { move(1); return .handled }
-                    .onKeyPress(.upArrow) { move(-1); return .handled }
+                    .onKeyPress(.downArrow) { step(1); return .handled }
+                    .onKeyPress(.upArrow) { step(-1); return .handled }
+                    .onKeyPress(.leftArrow) { across(-1) }
+                    .onKeyPress(.rightArrow) { across(1) }
+                    .onKeyPress(.tab, phases: .down) { press in
+                        nextAgent(press.modifiers.contains(.shift) ? -1 : 1)
+                        return .handled
+                    }
+                    .onChange(of: search) { if !search.isEmpty { column = .models } }
                     .onKeyPress(characters: .decimalDigits, phases: .down) { press in
                         guard press.modifiers.contains(.command), let n = Int(press.characters), n >= 1, n <= models.count else {
                             return .ignored
@@ -168,7 +175,10 @@ struct ModelPicker: View {
                         choose(models[n - 1], effort: nil)
                         return .handled
                     }
-                    .onSubmit { if let m = highlightedModel { choose(m, effort: nil) } }
+                    .onSubmit {
+                        guard let m = highlightedModel else { return choose(nil, effort: nil) }
+                        choose(m, effort: column == .reasoning ? highlightedEffort : nil)
+                    }
             }
             .padding(.horizontal, 10).frame(height: 30)
             .background(Theme.filterField, in: RoundedRectangle(cornerRadius: 8))
@@ -214,7 +224,7 @@ struct ModelPicker: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(minHeight: 30)
-            .background(lit ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(lit ? Theme.hover.opacity(column == .models ? 1 : 0.5) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -247,7 +257,7 @@ struct ModelPicker: View {
             }
             .frame(height: 30)
             if let m = highlightedModel, !m.efforts.isEmpty, agent.capabilities.contains(.effort) {
-                let inForce = isCurrentAgent && m.value == conversation.currentModel?.value ? conversation.effectiveEffort : m.defaultEffort
+                let inForce = inForce(m)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(m.efforts, id: \.self) { e in
@@ -261,6 +271,8 @@ struct ModelPicker: View {
                                     }
                                 }
                                 .padding(.horizontal, 10).frame(height: 30)
+                                .background(column == .reasoning && e == highlightedEffort ? Theme.hover : .clear,
+                                            in: RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(RowStyle())
@@ -282,7 +294,7 @@ struct ModelPicker: View {
     private var footer: some View {
         HStack(spacing: 6) {
             if isCurrentAgent {
-                Text("↑↓ choose · ⏎ select · ⌘1–⌘9").foregroundStyle(Theme.faint)
+                Text("↑↓ choose · ←→ agents, models, reasoning · ⇥ next agent · ⏎ select · ⌘1–⌘9").foregroundStyle(Theme.faint)
             } else if started {
                 Image(systemName: "arrow.turn.down.right").foregroundStyle(Theme.secondary)
                 Text("Continues with \(agent.agentName) in a new tab, the conversation carried over as text")
@@ -299,6 +311,56 @@ struct ModelPicker: View {
     }
 
     // MARK: Choosing
+
+    /// The level ticked for a model: the conversation's if it's the one in
+    /// use, else the model's default.
+    private func inForce(_ m: AgentInfo.Model) -> String? {
+        isCurrentAgent && m.value == conversation.currentModel?.value ? conversation.effectiveEffort : m.defaultEffort
+    }
+
+    private func select(_ p: Provider) {
+        agentID = p.id
+        search = ""
+        expanded = false
+        highlighted = p.id == conversation.provider.id ? conversation.currentModel?.value : nil
+        if column == .reasoning { column = .models }
+    }
+
+    private func nextAgent(_ step: Int) {
+        guard let i = agents.firstIndex(where: { $0.id == agent.id }), !agents.isEmpty else { return }
+        select(agents[(i + step + agents.count) % agents.count])
+    }
+
+    /// ↑/↓ in the column the keys are in.
+    private func step(_ n: Int) {
+        switch column {
+        case .agents:
+            if let i = agents.firstIndex(where: { $0.id == agent.id }) {
+                select(agents[min(max(i + n, 0), agents.count - 1)])
+            }
+        case .models: move(n)
+        case .reasoning:
+            guard let levels = highlightedModel?.efforts, !levels.isEmpty else { return }
+            let i = levels.firstIndex { $0 == highlightedEffort } ?? (n > 0 ? -1 : levels.count)
+            highlightedEffort = levels[min(max(i + n, 0), levels.count - 1)]
+        }
+    }
+
+    /// ←/→ between the columns; while a search is typed they move the cursor.
+    private func across(_ n: Int) -> KeyPress.Result {
+        guard search.isEmpty else { return .ignored }
+        switch (column, n) {
+        case (.models, -1): column = .agents
+        case (.reasoning, -1): column = .models
+        case (.agents, 1): column = .models
+        case (.models, 1):
+            guard let m = highlightedModel, !m.efforts.isEmpty, agent.capabilities.contains(.effort) else { return .handled }
+            highlightedEffort = inForce(m) ?? m.efforts.first
+            column = .reasoning
+        default: break
+        }
+        return .handled
+    }
 
     private func move(_ step: Int) {
         let list = models

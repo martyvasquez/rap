@@ -19,7 +19,7 @@ working tabs, a sound per kind. Nothing else yet.
   asks for permission or a choice (Attention) while its pane isn't in front
   of you (the active pane of the selected tab, in the key window, Rap
   active) plays that kind's sound and is listed in the dropdown. One per
-  pane, the latest. In front of you: no sound, no entry. A turn you stopped,
+  pane, the latest. In front of you: its sound, no entry. A turn you stopped,
   or a tab closing, says nothing. Several at once: one sound.
 - **Cleared** when its pane is focused, however you get there; clicking it
   (or ⏎) goes to its project, tab and pane. Closed panes drop out.

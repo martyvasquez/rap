@@ -2,8 +2,8 @@ import Foundation
 
 /// The rules of the notifications dropdown, kept apart from the views and
 /// projects so they can be tested: one notification per pane (the latest
-/// news), none for a pane you're looking at, gone once you look at it, and
-/// one sound for several that come at once.
+/// news), none for a pane you're looking at (its sound still plays), gone
+/// once you look at it, and one sound for several that come at once.
 struct NotificationList {
     typealias Kind = Conversation.Alert
 
@@ -25,9 +25,9 @@ struct NotificationList {
     /// News from a pane. True when a sound should play.
     mutating func report(_ kind: Kind, pane: UUID, focused: Bool, now: Date = Date()) -> Bool {
         items.removeAll { $0.pane == pane }
-        // You saw it happen: nothing to tell (and older news is stale).
-        guard !focused else { return false }
-        items.insert(Item(pane: pane, kind: kind, date: now), at: 0)
+        // You're looking at it: the sound tells you, nothing to list (and
+        // older news is stale).
+        if !focused { items.insert(Item(pane: pane, kind: kind, date: now), at: 0) }
         guard now.timeIntervalSince(lastSound) >= Self.soundGap else { return false }
         lastSound = now
         return true

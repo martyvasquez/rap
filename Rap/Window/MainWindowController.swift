@@ -64,7 +64,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         installTitleBar()
         installClickFocus()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
-            [weak self] _ in MainActor.assumeIsolated { self?.markSeen() }
+            [weak self] _ in MainActor.assumeIsolated {
+                self?.markSeen()
+                // The key window may be set just after Rap becomes active.
+                DispatchQueue.main.async { self?.markSeen() }
+            }
         }
 
         state.$project
