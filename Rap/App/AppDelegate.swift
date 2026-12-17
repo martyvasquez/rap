@@ -48,7 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                           in: window, above: rect, width: ModelPicker.width, owner: "modelPicker")
             }
         case "settings":
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsWindow.shared.show(nil) }
+            // -RapDebugSettingsTab 0|1|2: which tab.
+            let tab = SettingsWindow.Tab(rawValue: UserDefaults.standard.integer(forKey: "RapDebugSettingsTab"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsWindow.shared.open(tab) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                let w = NSApp.windows.first { $0.contentViewController is NSTabViewController }
+                NSLog("RapDebugSettings title=%@ size=%@", w?.title ?? "-", w.map { NSStringFromSize($0.frame.size) } ?? "-")
+            }
         case "activity":
             // -RapDebugOpenDelay 30: after a prompt's reply has come.
             let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
@@ -248,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4) + Double(i)) {
                 // -RapDebugOpen settings: the Settings window.
                 let open = UserDefaults.standard.string(forKey: "RapDebugOpen")
-                let window = open == "settings" ? NSApp.windows.first { $0.title == "Settings" }
+                let window = open == "settings" ? NSApp.windows.first { $0.contentViewController is NSTabViewController }
                     : open == "picker" ? FloatingPanel.shared.parentWindow?.childWindows?.first : self.current?.window
                 // -RapDebugSnapshotFrame YES: with the title bar (the window's frame view).
                 let frame = UserDefaults.standard.bool(forKey: "RapDebugSnapshotFrame")

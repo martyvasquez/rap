@@ -1,48 +1,107 @@
 import AppKit
 import SwiftUI
 
-/// Rap ▸ Settings… (⌘,). One page for now: Notifications, each kind's sound.
+/// Rap ▸ Settings… (⌘,): a tabbed window, the tabs in its toolbar as in
+/// the system's own settings windows: Agents, Conversations, Notifications.
+/// The window takes each tab's height.
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
     private var window: NSWindow?
+    private var tabs: NSTabViewController?
 
-    @objc func show(_ sender: Any?) {
+    enum Tab: Int { case agents, conversations, notifications }
+
+    @objc func show(_ sender: Any?) { open(nil) }
+
+    /// Rap ▸ Check Agent Setup…: the Agents tab, checked afresh.
+    @objc func showAgents(_ sender: Any?) {
+        open(.agents)
+        AgentStatus.shared.refresh(fresh: true)
+    }
+
+    func open(_ tab: Tab?) {
         if let window {
+            if let tab { tabs?.selectedTabViewItemIndex = tab.rawValue }
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 360),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Settings"
+        let controller = NSTabViewController()
+        controller.tabStyle = .toolbar
+        controller.transitionOptions = [.allowUserInteraction]
+        for (title, symbol, view) in [
+            ("Agents", "cpu", AnyView(AgentsPane())),
+            ("Conversations", "bubble.left.and.text.bubble.right", AnyView(ConversationsPane())),
+            ("Notifications", "bell.badge", AnyView(NotificationsPane())),
+        ] {
+            let host = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+            host.sizingOptions = [.preferredContentSize]
+            host.title = title   // the window's title while the tab shows
+            let item = NSTabViewItem(viewController: host)
+            item.label = title
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            controller.addTabViewItem(item)
+        }
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable]
+        window.toolbarStyle = .preference
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: NotificationSettings())
         window.delegate = self
+        if let tab { controller.selectedTabViewItemIndex = tab.rawValue }
         window.center()
         window.setFrameAutosaveName("RapSettings")
+        tabs = controller
         self.window = window
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Rap ▸ Check Agent Setup…: Settings, where Agents is at the top, checked afresh.
-    @objc func showAgents(_ sender: Any?) {
-        show(sender)
-        AgentStatus.shared.refresh(fresh: true)
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        tabs = nil
     }
-
-    func windowWillClose(_ notification: Notification) { window = nil }
 
     /// Back from fixing an agent in a terminal: check again.
     func windowDidBecomeKey(_ notification: Notification) { AgentStatus.shared.refresh(fresh: true) }
 }
 
-struct NotificationSettings: View {
+/// One tab: a grouped form at the window's width, as tall as it needs.
+private struct SettingsPane<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .frame(width: 540)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Agents: each agent's state, switch and fix, and its default permissions.
+private struct AgentsPane: View {
+    var body: some View { SettingsPane { AgentsSection() } }
+}
+
+/// Conversations: what new ones start with.
+private struct ConversationsPane: View {
+    @ObservedObject var status = AgentStatus.shared
+    var body: some View {
+        SettingsPane {
+            Section {
+                NewConversationRows(status: status)
+            } footer: {
+                Text("In a conversation, the model button chooses the agent, model and reasoning; the one chosen there is what “the last one chosen” means.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Notifications: each kind's sound, the volume, and terminal notifications.
+private struct NotificationsPane: View {
     @AppStorage(Sounds.volumeKey) private var volume = Sounds.defaultVolume
     @AppStorage(SystemNotifications.enabledKey) private var terminalNotifications = true
 
     var body: some View {
-        Form {
-            AgentsSection()
+        SettingsPane {
             Section {
                 ForEach(NotificationList.order, id: \.self) { SoundRow(kind: $0) }
             } header: {
@@ -67,9 +126,6 @@ struct NotificationSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -103,11 +159,8 @@ private struct AgentsSection: View {
             ForEach(Providers.all.filter { status.usable($0) }.map { ("mode-" + $0.id, $0) }, id: \.0) { _, p in
                 DefaultModeRow(provider: p)
             }
-            NewConversationRows(status: status)
-        } header: {
-            Text("Agents")
         } footer: {
-            Text("Rap needs one of these. In a conversation, the model button chooses the agent, model and reasoning.")
+            Text("Rap needs one of these. Permissions come from each agent's own settings, the same in every project unless a project overrides them; Open… shows the file.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { status.refresh() }
