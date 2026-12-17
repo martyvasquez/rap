@@ -317,6 +317,12 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   (2026-12-17).
 - **P3. Codex provider:** adapter, setup, descriptor; Settings ▸ Agents;
   model menu grouped by provider; Codex modes, approvals and cards.
+  (In progress. Built: P3a the session, translator, modes and a
+  choices-based permission card; P3c the new tab offering each agent that's
+  on (⏎ the default; c Claude, x Codex), Settings ▸ Agents (each agent's
+  state, a switch, the default), the setup sheet only when no agent that's
+  on is ready, model lists cached per agent. Next: P3d restoring a Codex
+  conversation's history by paging.)
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.

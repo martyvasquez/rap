@@ -241,9 +241,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             let v = NewTabHostingView(rootView: NewTabView(
                 projectName: project.name,
                 isPane: tab.isSplit,
-                openConversation: { [weak project, weak tab, weak pane] in
+                openConversation: { [weak project, weak tab, weak pane] provider in
                     guard let project, let tab, let pane else { return }
-                    project.openConversation(in: tab, pane: pane)
+                    project.openConversation(in: tab, pane: pane, provider: provider)
                 },
                 openTerminal: { [weak project, weak tab, weak pane] in
                     guard let project, let tab, let pane else { return }

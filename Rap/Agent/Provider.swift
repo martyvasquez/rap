@@ -19,7 +19,21 @@ protocol Provider: AnyObject {
     func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession
     /// A saved session's history (up to and including `upTo`, for a fork).
     func history(sessionID: String, upTo: String?) -> AgentHistory?
+    /// How to tell it's installed, recent enough and signed in.
+    var check: ProviderCheck { get }
 }
+
+/// How to check a provider is there (part of its descriptor).
+struct ProviderCheck: Sendable {
+    var binary: String
+    var extraDirectories: [String] = []
+    /// The oldest version Rap was checked against (its gate).
+    var minimumVersion: String
+    var signInArguments: [String]
+    /// The sign-in command's output: signed in, signed out, or nil (unknown).
+    var signedIn: @Sendable (String) -> Bool?
+}
+
 
 /// What a provider can do; a control shows only when its capability does.
 struct AgentCapabilities: OptionSet {
@@ -96,6 +110,14 @@ final class ClaudeProvider: Provider {
     }
 
     func history(sessionID: String, upTo: String?) -> AgentHistory? { ClaudeHistory.read(sessionID, upTo: upTo) }
+
+    let check = ProviderCheck(binary: "claude", extraDirectories: ["\(NSHomeDirectory())/.claude/local"],
+                              minimumVersion: "2.1.348", signInArguments: ["auth", "status", "--json"]) { text in
+        // `claude auth status --json`: local, no network.
+        guard let start = text.firstIndex(of: "{"),
+              let json = try? JSONSerialization.jsonObject(with: Data(text[start...].utf8)) as? [String: Any] else { return nil }
+        return json["loggedIn"] as? Bool
+    }
 }
 
 /// OpenAI's Codex, driven through `codex app-server` (`CodexSession`).
@@ -169,4 +191,11 @@ final class CodexProvider: Provider {
 
     /// Restoring a Codex conversation comes with paging (P3d).
     func history(sessionID: String, upTo: String?) -> AgentHistory? { nil }
+
+    /// 0.178.0 passed the P2 gate. `codex login status` prints on stderr.
+    let check = ProviderCheck(binary: "codex", minimumVersion: "0.178.0", signInArguments: ["login", "status"]) { text in
+        if text.contains("Not logged in") { return false }
+        if text.contains("Logged in") { return true }
+        return nil
+    }
 }

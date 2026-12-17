@@ -33,6 +33,7 @@ struct NotificationSettings: View {
 
     var body: some View {
         Form {
+            AgentsSection()
             Section {
                 ForEach(NotificationList.order, id: \.self) { SoundRow(kind: $0) }
             } header: {
@@ -60,6 +61,39 @@ struct NotificationSettings: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Settings ▸ Agents: each provider's state, a switch to use it, and the
+/// one new conversations start with (docs/PROVIDERS.md ▸ 2c).
+private struct AgentsSection: View {
+    @ObservedObject var status = AgentStatus.shared
+
+    var body: some View {
+        Section {
+            ForEach(Providers.all, id: \.id) { p in
+                let state = status.state(p)
+                Toggle(isOn: Binding(get: { AgentStatus.isEnabled(p) }, set: { status.setEnabled(p, $0) })) {
+                    Text(p.productName)
+                    HStack(spacing: 5) {
+                        Circle().fill(state.isReady ? Color.green : state == .checking ? Color.gray : Color.orange)
+                            .frame(width: 6, height: 6)
+                        Text(state.words)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Picker("New conversations use", selection: Binding(get: { status.defaultProvider.id },
+                                                              set: { id in Providers.provider(id: id).map(status.setDefault) })) {
+                ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { Text($0.productName).tag($0.id) }
+            }
+        } header: {
+            Text("Agents")
+        } footer: {
+            Text("Rap needs one of these. Each new tab offers the ones that are on; ⏎ starts the one chosen here.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .onAppear { status.refresh() }
     }
 }
 

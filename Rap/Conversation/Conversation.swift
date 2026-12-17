@@ -143,7 +143,7 @@ final class Conversation: ObservableObject, Identifiable {
         self.pickedModel = pickedModel
         self.title = title
         self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
-        models = ModelCatalog.models
+        models = ModelCatalog.models(provider.id)
         // Until Claude Code says, the mode it will start in, from the settings files.
         if let mode = Self.configuredDefaultMode(cwd: cwd) {
             permissionMode = mode
@@ -421,7 +421,7 @@ final class Conversation: ObservableObject, Identifiable {
             self.session = session
             let info = try await session.start()
             if !info.models.isEmpty { models = info.models }
-            ModelCatalog.remember(info.models)
+            ModelCatalog.remember(info.models, for: provider.id)
             commands = info.commands
             if let mode = info.permissionMode { noteModeChange(mode) }
             if let picked = pickedModel {
@@ -431,8 +431,14 @@ final class Conversation: ObservableObject, Identifiable {
             if let mode = pendingMode {
                 pendingMode = nil
                 if mode != permissionMode || info.permissionMode == nil {
-                    permissionMode = mode
-                    _ = try? await session.setPermissionMode(mode)
+                    // Never show a mode the agent isn't in: if it refuses,
+                    // the menu keeps the real one and says why.
+                    do {
+                        let effective = try await session.setPermissionMode(mode)
+                        noteModeChange(effective ?? mode)
+                    } catch {
+                        append(.error, "Couldn’t switch to \(self.mode(mode).name): \(error.localizedDescription)")
+                    }
                 }
             }
             launching = false

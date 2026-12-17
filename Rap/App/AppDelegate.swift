@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ActivityCenter.shared.isFocused = { [weak self] pane in
             self?.windows.contains { $0.focusedPaneID == pane } ?? false
         }
+        AgentStatus.shared.refresh()
         ClaudeSetup.checkAtLaunch()
         Updater.shared.start()
         #if DEBUG
@@ -231,7 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard let project = self.current?.state.project else { return }
                 let tab = project.addTab()
-                project.openConversation(in: tab)
+                // -RapDebugProvider codex: on another agent.
+                let provider = Providers.provider(id: UserDefaults.standard.string(forKey: "RapDebugProvider")) ?? Providers.claude
+                project.openConversation(in: tab, provider: provider)
                 if let mode = UserDefaults.standard.string(forKey: "RapDebugMode") {
                     tab.conversation?.setPermissionMode(mode)
                 }

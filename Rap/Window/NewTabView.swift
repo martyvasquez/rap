@@ -1,20 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// An empty new tab: where you choose what it becomes. ⏎ (or c) starts a
-/// conversation, t opens a terminal.
+/// An empty new tab: where you choose what it becomes. ⏎ starts a
+/// conversation with the default agent; each agent turned on in Settings
+/// has its own row and key (c Claude, x Codex); t opens a terminal.
 struct NewTabView: View {
     let projectName: String
     /// In a split: "New pane in…".
     var isPane = false
-    let openConversation: () -> Void
+    let openConversation: (Provider) -> Void
     let openTerminal: () -> Void
+    @ObservedObject var status = AgentStatus.shared
+
+    /// Each provider's key on this screen.
+    static func key(_ p: Provider) -> String { p.id == "codex" ? "x" : String(p.id.prefix(1)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("New \(isPane ? "pane" : "tab") in \(projectName)").foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 4) {
-                choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true, action: openConversation)
+                let offered = status.offered
+                ForEach(Array(offered.enumerated()), id: \.element.id) { i, p in
+                    choice(mark: "❯", title: offered.count > 1 ? "Start a conversation with \(p.agentName)" : "Start a conversation",
+                           note: i == 0 ? "⏎" : Self.key(p), enabled: true) { openConversation(p) }
+                }
                 choice(mark: ">_", title: "Open a terminal", note: "t", enabled: true, action: openTerminal)
             }
         }
@@ -53,14 +62,14 @@ final class NewTabHostingView: NSHostingView<NewTabView> {
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection([.command, .option, .control])
         guard mods.isEmpty else { return super.keyDown(with: event) }
+        let status = AgentStatus.shared
         switch event.keyCode {
-        case 36, 76: rootView.openConversation()   // Return, Enter
+        case 36, 76: rootView.openConversation(status.defaultProvider)   // Return, Enter
         default:
-            switch event.charactersIgnoringModifiers?.lowercased() {
-            case "c": rootView.openConversation()
-            case "t": rootView.openTerminal()
-            default: super.keyDown(with: event)
-            }
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if key == "t" { rootView.openTerminal(); return }
+            if let p = status.offered.first(where: { NewTabView.key($0) == key }) { rootView.openConversation(p); return }
+            super.keyDown(with: event)
         }
     }
 }

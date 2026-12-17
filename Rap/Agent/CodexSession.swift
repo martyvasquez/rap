@@ -27,8 +27,11 @@ final class CodexSession: AgentSession {
     private var turnStarting = false
     private var contextWindow: Int?
     private var lastTokens: Int?
-    /// The mode chosen in Rap.
+    /// The mode and model chosen in Rap: sent with every turn (turn/start
+    /// takes them, and they apply from that turn on; thread/settings/update
+    /// needs Codex's experimental API).
     private var mode: String?
+    private var model: String?
     /// File changes as they start, by item id: their approval asks about them.
     private var fileChanges: [String: [JSONObject]] = [:]
 
@@ -100,7 +103,13 @@ final class CodexSession: AgentSession {
                     _ = try await self.request("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": input])
                 } else {
                     self.turnStarting = true
-                    let r = try await self.request("turn/start", ["threadId": thread, "input": input])
+                    var params: JSONObject = ["threadId": thread, "input": input]
+                    if let model = self.model { params["model"] = model }
+                    if let mode = self.mode, let m = CodexProvider.modeSettings[mode] {
+                        params["approvalPolicy"] = m.approval
+                        params["sandboxPolicy"] = m.sandbox
+                    }
+                    let r = try await self.request("turn/start", params)
                     self.turnStarting = false
                     if let id = (r["turn"] as? JSONObject)?["id"] as? String, self.turnID == nil { self.turnID = id }
                 }
@@ -134,14 +143,14 @@ final class CodexSession: AgentSession {
         write(["id": rpcID, "result": ["decision": answer]])
     }
 
+    /// Applies from the next turn.
     func setModel(_ model: String?) async throws {
-        guard let thread = threadID, let model else { return }
-        _ = try await request("thread/settings/update", ["threadId": thread, "model": model])
+        self.model = model
     }
 
+    /// Applies from the next turn (a turn running keeps the mode it started with).
     func setPermissionMode(_ mode: String) async throws -> String? {
-        guard let thread = threadID, let m = CodexProvider.modeSettings[mode] else { return nil }
-        _ = try await request("thread/settings/update", ["threadId": thread, "approvalPolicy": m.approval, "sandboxPolicy": m.sandbox])
+        guard CodexProvider.modeSettings[mode] != nil else { throw AgentError.refused("Codex has no mode “\(mode)”.") }
         self.mode = mode
         return mode
     }

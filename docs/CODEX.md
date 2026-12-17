@@ -147,6 +147,21 @@ session recorded, scrubbed of paths and the user's setup, as
   app-server daemon left running.
 - Slow turns: an image turn took 44 s, mostly before the first token.
 
+**Found building P3 (2026-12-17):**
+- **`thread/settings/update` needs Codex's experimental API** (it answered
+  "requires experimentalApi capability"). Rap sends the mode (approval
+  policy and sandbox policy) and the model with every `turn/start`
+  instead, which applies from that turn on. Before this was found, a
+  refused change left Rap's menu saying Read only while Codex wrote files;
+  now a refused mode change keeps the real mode and says why, for any
+  provider.
+- Codex has a **plan mode** (`collaborationMode: plan`) and
+  `thread/prepareApprovedPlan`: inventory row 31 isn't ❌ after all. Not
+  built yet.
+- Command approvals offer `acceptWithExecpolicyAmendment` ("don't ask
+  again for this command"); Rap doesn't offer it yet, only accept, decline
+  and cancel. `decline` isn't always in Codex's list, but it's taken.
+
 ### C1. Codex as its own agent
 
 - `CodexSession: AgentSession`: a JSON-RPC client (request ids, responses,

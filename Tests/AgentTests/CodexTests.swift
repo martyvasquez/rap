@@ -77,14 +77,32 @@ import Testing
         #expect(transport.written.contains { ($0["id"] as? Int) == 7 && ($0["result"] as? JSONObject)?["decision"] as? String == "accept" })
     }
 
-    @Test func aModeChangeUpdatesTheThreadsSettings() async throws {
+    /// The mode and model go with every turn: thread/settings/update needs
+    /// Codex's experimental API, and refused it (found in Rap Debug: the
+    /// menu said Read only while Codex wrote files).
+    @Test func theModeAndModelGoWithEachTurn() async throws {
         let c = conversation()
         c.startIfNeeded()
         await settle()
         c.setPermissionMode("read-only")
+        c.setModel("gpt-6.3-astra")
         await settle()
-        let p = try #require(requests("thread/settings/update").first?["params"] as? JSONObject)
+        c.post("hi")
+        await settle()
+        let p = try #require(requests("turn/start").first?["params"] as? JSONObject)
         #expect(p["approvalPolicy"] as? String == "on-request")
+        #expect((p["sandboxPolicy"] as? JSONObject)?["type"] as? String == "readOnly")
+        #expect(p["model"] as? String == "gpt-6.3-astra")
+        #expect(requests("thread/settings/update").isEmpty)
+        #expect(c.permissionMode == "read-only")
+    }
+
+    @Test func aModeChosenBeforeStartIsInForTheFirstTurn() async throws {
+        let c = conversation()
+        c.setPermissionMode("read-only")
+        c.post("hi")
+        await settle()
+        let p = try #require(requests("turn/start").first?["params"] as? JSONObject)
         #expect((p["sandboxPolicy"] as? JSONObject)?["type"] as? String == "readOnly")
         #expect(c.permissionMode == "read-only")
     }
