@@ -143,7 +143,8 @@ is not used):
 The canvas was drawn for Toasty, so some of it doesn't apply:
 
 - **Leave out** the Dictate button in the composer. "Remove from Toasty"
-  becomes "Remove".
+  becomes "Remove from Rap…" (2026-12-17: "Remove" alone read as if it
+  might delete the folder; the folder is never touched).
 - **Status dots: decided (2026-12-17), not as the canvas drew them.** No
   dots on project rows or the pill. Instead, after Rex: a spinner on a tab
   (and pane header) while Claude works, and a notifications dropdown under

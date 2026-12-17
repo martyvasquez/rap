@@ -559,7 +559,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         alert.informativeText = project.hasRunningProcess
             ? "Its tabs close, and programs running in them are stopped. The folder isn't touched."
             : "Its tabs close. The folder isn't touched."
-        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Remove from Rap")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }

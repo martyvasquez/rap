@@ -218,7 +218,7 @@ struct ProjectSwitcher: View {
                 Button("No Group") { store.move(p, to: nil) }.disabled(p.groupID == nil)
             }
             Divider()
-            Button("Remove") { actions.remove(p) }
+            Button("Remove from Rap…") { actions.remove(p) }
         }
     }
 
