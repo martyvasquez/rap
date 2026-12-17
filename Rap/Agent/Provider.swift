@@ -32,6 +32,8 @@ protocol Provider: AnyObject {
     func setDefaultMode(_ mode: String?) throws
     /// The modes that make sense as a default for every project.
     var defaultModeChoices: [AgentMode] { get }
+    /// Rap can write its default mode (its settings file is known).
+    var canSetDefaultMode: Bool { get }
 }
 
 /// An agent's default permission mode and its source.
@@ -71,6 +73,8 @@ extension Provider {
 
     /// Every mode except those only shown when a session is in them.
     var defaultModeChoices: [AgentMode] { modes.filter { !$0.whenOffered || $0.id == "auto" } }
+
+    var canSetDefaultMode: Bool { false }
 }
 
 /// What a provider can do; a control shows only when its capability does.
@@ -117,7 +121,8 @@ struct AgentMode: Equatable {
 enum Providers {
     static let claude = ClaudeProvider()
     static let codex = CodexProvider()
-    static let all: [Provider] = [claude, codex]
+    static let antigravity = ACPProvider.antigravity
+    static let all: [Provider] = [claude, codex, antigravity]
 
     static func provider(id: String?) -> Provider? {
         all.first { $0.id == (id ?? claude.id) }
@@ -175,6 +180,8 @@ final class ClaudeProvider: Provider {
     func setDefaultMode(_ mode: String?) throws {
         try AgentSettingsFile.setClaudeDefaultMode(mode, file: Self.userSettingsFile)
     }
+
+    var canSetDefaultMode: Bool { true }
 
     /// Where the user's default lives (to open it from Settings).
     static var userSettingsFile: String {
@@ -296,6 +303,8 @@ final class CodexProvider: Provider {
         guard approval != nil || sandbox != nil else { return nil }
         return mode(approval: approval ?? "on-request", sandbox: sandbox ?? "workspace-write") ?? "auto"
     }
+
+    var canSetDefaultMode: Bool { true }
 
     func setDefaultMode(_ mode: String?) throws {
         let c = mode.flatMap { Self.configValues[$0] }

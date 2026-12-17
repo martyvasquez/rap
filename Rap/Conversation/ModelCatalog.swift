@@ -18,8 +18,18 @@ enum ModelCatalog {
         }
     }
 
-    static func remember(_ models: [AgentInfo.Model], for provider: String) {
-        guard !models.isEmpty else { return }
+    /// Saves the list and returns it, each model's default level kept from
+    /// before when this time's list doesn't say (an ACP agent's default is
+    /// only known from a fresh session; a resumed one's level may be the
+    /// user's own choice).
+    @discardableResult
+    static func remember(_ fresh: [AgentInfo.Model], for provider: String) -> [AgentInfo.Model] {
+        guard !fresh.isEmpty else { return fresh }
+        let before = Dictionary(models(provider).map { ($0.value, $0.defaultEffort) }, uniquingKeysWith: { a, _ in a })
+        let models = fresh.map { m in
+            guard m.defaultEffort == nil, let kept = before[m.value] ?? nil, m.efforts.contains(kept) else { return m }
+            var m = m; m.defaultEffort = kept; return m
+        }
         UserDefaults.standard.set(models.map { m in
             var d = ["value": m.value, "name": m.name, "detail": m.detail, "efforts": m.efforts.joined(separator: ","),
                      "isDefault": m.isDefault ? "1" : "0"]
@@ -27,5 +37,6 @@ enum ModelCatalog {
             if let r = m.resolved { d["resolved"] = r }
             return d
         }, forKey: key(provider))
+        return models
     }
 }

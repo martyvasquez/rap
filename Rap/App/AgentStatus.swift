@@ -93,7 +93,8 @@ final class AgentStatus: ObservableObject {
         if let version, version.compare(c.minimumVersion, options: .numeric) == .orderedAscending {
             return .tooOld(version: version)
         }
-        let signIn = run(path, c.signInArguments, env: env).flatMap(c.signedIn)
+        // No sign-in command to ask (an ACP agent says when a session starts).
+        let signIn = c.signInArguments.isEmpty ? nil : run(path, c.signInArguments, env: env).flatMap(c.signedIn)
         return signIn == false ? .signedOut(version: version) : .ready(version: version)
     }
 

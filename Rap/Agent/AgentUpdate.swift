@@ -16,6 +16,10 @@ enum AgentUpdate {
     case backgroundTasks([AgentTask])
     /// A guess at the next prompt (shown in the empty composer).
     case suggestion(String)
+    /// The agent's slash commands, when it says them after starting (ACP).
+    case commands([AgentInfo.Command])
+    /// The agent switched its own permission mode (ACP's current_mode_update).
+    case mode(String)
 
     // MARK: Turns
 

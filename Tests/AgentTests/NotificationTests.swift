@@ -13,10 +13,10 @@ import Testing
         #expect(list.items == [.init(pane: a, kind: .done, date: t0)])
     }
 
-    @Test func aPaneYouAreLookingAtIsNotListedAndMakesNoSound() {
+    @Test func aPaneYouAreLookingAtMakesItsSoundButIsNotListed() {
         var list = NotificationList()
         let r2 = list.report(.done, pane: a, focused: true, now: t0)
-        #expect(!r2)
+        #expect(r2)
         #expect(list.items.isEmpty)
     }
 

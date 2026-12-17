@@ -493,8 +493,8 @@ final class Conversation: ObservableObject, Identifiable {
             session.onEvent = { [weak self] in self?.handle($0) }
             self.session = session
             let info = try await session.start()
-            if !info.models.isEmpty { models = info.models }
-            ModelCatalog.remember(info.models, for: provider.id)
+            let known = ModelCatalog.remember(info.models, for: provider.id)
+            if !known.isEmpty { models = known }
             commands = info.commands
             if let mode = info.permissionMode { noteModeChange(mode) }
             if let picked = pickedModel {

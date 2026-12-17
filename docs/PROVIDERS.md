@@ -369,6 +369,39 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   checked yet). Agent marks are Rap's own glyphs, not the companies' logos.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
+  **Gate: PASS** on Antigravity 1.6.0, 2026-12-17, 14/14
+  (`gate/acp-gate.swift`, generic over any ACP agent by its command;
+  output in `gate/acp-results-antigravity-1.6.0.txt`; the session as
+  `Tests/AgentTests/Fixtures/acp-antigravity-1.6.0.jsonl`). Found:
+  protocol 1; it can load, resume, list, close and fork sessions (fork:
+  the whole session, no cut point); image and audio prompts; models,
+  thinking level (Low to Extra) and mode (Default, Accept edits, Auto,
+  Plan) as config options, each changed with `session/set_config_option`;
+  permission requests offer allow once and reject once; `session/cancel`
+  ends the turn with stop reason `cancelled`; `session/load` replays the
+  history as updates (user and agent message chunks, tool calls, thought
+  chunks); replies come in few, large chunks; closing stdin ends it
+  cleanly. Its session info names the account's tier (free "Starter
+  Quota" here) with an upgrade link carrying account ids: left out of the
+  recording.
+  **Adapter built** (2026-12-17): `ACPTranslator` (session updates as
+  Rap's: message and thought chunks joined by message id, tool calls by
+  their kind, plans, available commands, the current mode),
+  `ACPSession` (one `agy acp` process per conversation over the shared
+  JSON-RPC client; prompts queued, one turn at a time; model, level and
+  mode through `session/set_config_option`; permission options as
+  choices; cancel as a notification; fork; stdin closed to stop) and
+  `ACPHistory` (a restored tab's history by `session/load` in a
+  short-lived process). `ACPProvider` is generic: an agent is a
+  descriptor (command, arguments, modes, check), so Gemini CLI and Grok
+  Build are a descriptor and a gate run each. Antigravity is in
+  Settings ▸ Agents and the picker; its default permissions aren't set
+  from Rap (no file of its own to write yet), so it has no menu there.
+  Checked: 142 tests (session over a scripted transport; the gate's
+  loaded history replayed), and live in Rap Debug: a reply in 6s, with
+  its model, level, mode, context use and its own title. Its mark is
+  Antigravity's logo (antigravity.google's PNG, cropped). Not yet: images
+  from the composer checked live.
 
 ### P1 as built (2026-12-17)
 
