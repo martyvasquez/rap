@@ -229,6 +229,86 @@ private struct StatusLine: View {
     }
 }
 
+/// How full the context window is: a small ring and the percentage, in
+/// the composer's row. Orange from 80%, when compaction is near.
+private struct ContextUsage: View {
+    let percent: Double
+
+    var body: some View {
+        let full = min(max(percent / 100, 0), 1)
+        let tint = percent >= 80 ? Theme.attention : Theme.secondary
+        HStack(spacing: 5) {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.12), lineWidth: 2)
+                Circle().trim(from: 0, to: full).stroke(tint, style: .init(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 11, height: 11)
+            Text("\(Int(percent.rounded()))%").font(Theme.small.monospacedDigit()).foregroundStyle(tint)
+        }
+        .help("Context used: \(Int(percent.rounded()))% of the model's window. Claude Code compacts the conversation when it's nearly full (/compact does it now).")
+    }
+}
+
+/// The `/` menu over the composer: the agent's commands matching what's
+/// typed, each with its arguments and what it does. ↑↓ move, Tab fills one
+/// in, ⏎ runs it (or fills it in when it takes arguments), Esc closes.
+private struct SlashMenu: View {
+    let commands: [AgentInfo.Command]
+    let highlighted: Int
+    /// The agent has started (its commands are known).
+    let started: Bool
+    let choose: (AgentInfo.Command) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if commands.isEmpty {
+                Text(started ? "No matching commands" : "Commands appear once Claude Code starts")
+                    .font(Theme.small).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 10).frame(height: 28)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(Array(commands.enumerated()), id: \.offset) { i, c in
+                                row(c, lit: i == highlighted).id(i)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 8 * 30)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: highlighted) { _, i in proxy.scrollTo(i) }
+                }
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func row(_ c: AgentInfo.Command, lit: Bool) -> some View {
+        Button { choose(c) } label: {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("/" + c.name).font(Theme.content).foregroundStyle(lit ? Color.white : Theme.text)
+                    if !c.argumentHint.isEmpty {
+                        Text(c.argumentHint).font(Theme.contentSmall).foregroundStyle(lit ? .white.opacity(0.7) : Theme.faint)
+                            .frame(maxWidth: 280, alignment: .leading)
+                    }
+                }
+                .layoutPriority(1)
+                Text(c.detail).font(Theme.small).foregroundStyle(lit ? .white.opacity(0.8) : Theme.secondary)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1).truncationMode(.tail)
+            .padding(.horizontal, 10)
+            .frame(height: 29)
+            .background(lit ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// The composer: a blue ❯ before the field; under it the hints, the mode
 /// and model menus, attach, and send (or stop, while Claude works).
 struct Composer: View {
@@ -237,9 +317,16 @@ struct Composer: View {
     var docked = false
     @FocusState private var focused: Bool
     @State private var dropping = false
+    /// The slash menu's highlighted row, and the draft Esc closed it for.
+    @State private var slashIndex = 0
+    @State private var slashDismissed: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let matches = slashMatches {
+                SlashMenu(commands: matches, highlighted: min(slashIndex, max(matches.count - 1, 0)),
+                          started: conversation.isReady || !conversation.commands.isEmpty) { complete($0) }
+            }
             if !conversation.quotes.isEmpty { ComposerQuotes(conversation: conversation) }
             if !conversation.attachments.isEmpty { attachments }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -253,6 +340,10 @@ struct Composer: View {
                     .onSubmit { conversation.submit() }
                     // ⇧⏎: a new line where the caret is, rather than send.
                     .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
+                            complete(m[min(slashIndex, m.count - 1)], run: true)
+                            return .handled
+                        }
                         guard press.modifiers.contains(.shift) else { return .ignored }
                         if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor {
                             editor.insertNewlineIgnoringFieldEditor(nil)
@@ -261,7 +352,18 @@ struct Composer: View {
                         }
                         return .handled
                     }
+                    .onKeyPress(.upArrow) {
+                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
+                        slashIndex = (min(slashIndex, m.count - 1) - 1 + m.count) % m.count
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
+                        slashIndex = (min(slashIndex, m.count - 1) + 1) % m.count
+                        return .handled
+                    }
                     .onKeyPress(.escape) {
+                        if slashMatches != nil { slashDismissed = conversation.draft; return .handled }
                         guard conversation.phase == .working else { return .ignored }
                         conversation.interrupt()
                         return .handled
@@ -269,6 +371,10 @@ struct Composer: View {
                     .onKeyPress(.tab, phases: .down) { press in
                         if press.modifiers.contains(.shift) {
                             conversation.cyclePermissionMode()
+                            return .handled
+                        }
+                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
+                            complete(m[min(slashIndex, m.count - 1)])
                             return .handled
                         }
                         // Tab takes the suggestion, the caret at its end.
@@ -283,6 +389,7 @@ struct Composer: View {
             }
             HStack(spacing: 4) {
                 // No key hints: the controls' tooltips name their keys.
+                if let p = conversation.contextPercent { ContextUsage(percent: p) }
                 Spacer()
                 if conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
                 ModeMenu(conversation: conversation)
@@ -303,6 +410,35 @@ struct Composer: View {
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
         .onAppear { focused = true }
         .onChange(of: conversation.composerFocus) { focused = true }
+        .onChange(of: conversation.draft) { slashIndex = 0 }
+    }
+
+    // MARK: Slash commands
+
+    /// While the draft is a `/` and the start of a command's name (no space
+    /// yet): the commands it matches, names starting with it first. Nil
+    /// when the menu isn't showing.
+    private var slashMatches: [AgentInfo.Command]? {
+        let d = conversation.draft
+        guard d.hasPrefix("/"), !d.contains(where: \.isWhitespace), d != slashDismissed else { return nil }
+        let q = d.dropFirst().lowercased()
+        let all = conversation.commands
+        let starts = all.filter { $0.name.lowercased().hasPrefix(q) }
+        let contains = q.isEmpty ? [] : all.filter { !$0.name.lowercased().hasPrefix(q) && $0.name.lowercased().contains(q) }
+        return starts + contains
+    }
+
+    /// Fills in a command. With ⏎, one that takes no arguments is sent.
+    private func complete(_ c: AgentInfo.Command, run: Bool = false) {
+        if run && c.argumentHint.isEmpty {
+            conversation.draft = "/" + c.name
+            conversation.submit()
+            return
+        }
+        conversation.draft = "/" + c.name + " "
+        DispatchQueue.main.async {
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+        }
     }
 
     /// Claude Code's guess at the next prompt, while the composer is empty

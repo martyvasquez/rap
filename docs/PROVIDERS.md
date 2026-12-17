@@ -47,7 +47,7 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | 11 | Images | Attach, paste, drop; shown in the prompt; full size on click | Image reaches the model | ✅ `localImage` |
 | 12 | Quotes | Select reply text, quote with comments, sent as Markdown; read back into cards | Provider-neutral (it's text) | ✅ nothing to do |
 | 13 | Prompt suggestions | Ghosted in the empty composer, Tab takes it | Shown, or hidden | ❌ likely (check `thread/prediction/updated`) |
-| 14 | Slash commands | **Not built:** the list is read at start, and the placeholder says "type / for commands", but there's no menu | A `/` menu from the provider's list | ⚠️ skills (`skills/list`) |
+| 14 | Slash commands | A `/` menu over the composer (built in P1, 2026-12-17): the agent's commands matching what's typed, with arguments and descriptions; ↑↓, Tab fills in, ⏎ runs one with no arguments, Esc closes | A `/` menu from the provider's list | ⚠️ skills (`skills/list`) |
 
 ### The transcript
 
@@ -63,7 +63,7 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | 22 | Status line | Working, thinking, retrying, compacting; background tasks with Stop | Status shown; stoppable tasks stoppable, or no Stop | ⚠️ how to stop one process is open |
 | 23 | Friendly errors | Signed out, billing, rate limit get plain words | Same for the provider's errors | ? map its error codes |
 | 24 | Compaction | A notice where the conversation was compacted | Same | ✅ `contextCompaction` |
-| 25 | Context usage | **Not shown:** read after each turn (`get_context_usage`) but nothing displays it | Shown once Rap shows it | ✅ `thread/tokenUsage/updated` |
+| 25 | Context usage | A ring and percentage in the composer's row (built in P1, 2026-12-17), orange from 80%; read after each turn (`get_context_usage`) | Shown | ✅ `thread/tokenUsage/updated` |
 
 ### Controls
 

@@ -236,6 +236,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     tab.conversation?.setPermissionMode(mode)
                 }
                 tab.conversation?.post(prompt)
+                // -RapDebugDraft "/co" [-RapDebugDraftDelay 20]: typed into its composer later.
+                if let draft = UserDefaults.standard.string(forKey: "RapDebugDraft"), let c = tab.conversation {
+                    let delay = max(1, UserDefaults.standard.double(forKey: "RapDebugDraftDelay"))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { c.draft = draft }
+                }
                 // -RapDebugThenPrompt "…": sent once the first turn has ended
                 // (a prompt sent at the end of a long transcript).
                 if let next = UserDefaults.standard.string(forKey: "RapDebugThenPrompt"), let c = tab.conversation {
