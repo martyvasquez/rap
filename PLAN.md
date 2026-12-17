@@ -148,7 +148,9 @@ The canvas was drawn for Toasty, so some of it doesn't apply:
   and the pill (orange needs input, blue finished). Leave them out of the
   first milestones and decide once conversations run. If they come back,
   they come from the app's own sessions, not from Toasty's
-  transcript-reading activity code.
+  transcript-reading activity code. Planned, with notifications, a Dock
+  badge, sounds and an activity popover after Rex, in
+  [`docs/ACTIVITY.md`](docs/ACTIVITY.md) (2026-12-16, not started).
 - **"Message drafted by Claude"** in the Git popover (wanted after all,
   2026-12-16): drafted when the popover opens with changes and no message,
   by a one-off `claude -p` on Haiku with no tools, hooks, MCP servers or
