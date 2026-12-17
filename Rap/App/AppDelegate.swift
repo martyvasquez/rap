@@ -148,6 +148,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     tab.conversation?.setPermissionMode(mode)
                 }
                 tab.conversation?.post(prompt)
+                // -RapDebugThenPrompt "…": sent once the first turn has ended
+                // (a prompt sent at the end of a long transcript).
+                if let next = UserDefaults.standard.string(forKey: "RapDebugThenPrompt"), let c = tab.conversation {
+                    func sendWhenIdle() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            if c.phase == .idle && c.items.count > 1 { c.post(next) } else { sendWhenIdle() }
+                        }
+                    }
+                    sendWhenIdle()
+                }
             }
         }
         #endif

@@ -15,6 +15,9 @@ struct ConversationView: View {
     /// At the end of the transcript, so new output keeps it there.
     @State private var following = true
     @State private var userScrolling = false
+    /// Until then, the view is scrolling itself (a prompt just sent): its
+    /// moves don't say whether you left the end.
+    @State private var selfScrollUntil = Date.distantPast
 
     private struct ScrollState: Equatable {
         /// How far the end is below what's showing.
@@ -58,18 +61,26 @@ struct ConversationView: View {
                 ScrollState(toEnd: g.contentSize.height - g.contentOffset.y - g.containerSize.height,
                             content: g.contentSize.height, container: g.containerSize.height)
             } action: { old, new in
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "RapDebugScrollLog") {
+                    NSLog("RapScroll toEnd=%.0f content=%.0f container=%.0f following=%d user=%d",
+                          new.toEnd, new.content, new.container, following ? 1 : 0, userScrolling ? 1 : 0)
+                }
+                #endif
                 let resized = new.content != old.content || new.container != old.container
-                if userScrolling || !resized {
+                if userScrolling || (!resized && Date() >= selfScrollUntil) {
                     // You scrolled (or something scrolled it): follow if it's at the end.
                     following = new.toEnd < 30
-                } else if following {
+                } else if resized && following {
                     position.scrollTo(edge: .bottom)
                 }
             }
-            // A prompt just sent: show it at the bottom, whatever else moved.
+            // A prompt just sent: to the end, and follow the reply from there.
             .onChange(of: conversation.items.count) { old, new in
                 guard new > old, let last = conversation.items.last, last.kind == .user else { return }
-                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last.id, anchor: .bottom) } }
+                following = true
+                selfScrollUntil = Date().addingTimeInterval(0.5)
+                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) } }
             }
             .onChange(of: conversation.revealItemID) { _, id in
                 guard let id else { return }
