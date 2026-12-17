@@ -334,9 +334,11 @@ struct ModelPicker: View {
 }
 
 /// An agent's mark: Claude's logo (Anthropic's published SVG, its own
-/// orange) and OpenAI's for Codex (one colour, the text's); a letter for
-/// any other. Marty chose the real marks (2026-12-17), knowing both
-/// companies' guidelines ask for permission first.
+/// orange), OpenAI's for Codex (one colour, the text's) and Antigravity's
+/// (the PNG from antigravity.google, cropped to the mark; Google publishes
+/// it only as a gradient picture); a letter for any other. Marty chose the
+/// real marks (2026-12-17), knowing the companies' guidelines ask for
+/// permission first.
 struct AgentGlyph: View {
     let provider: Provider
     var size: CGFloat = 14
@@ -349,6 +351,9 @@ struct AgentGlyph: View {
         case "codex":
             Image("OpenAILogo").resizable().renderingMode(.template).interpolation(.high).scaledToFit()
                 .foregroundStyle(Theme.text)
+                .frame(width: size * 0.95, height: size * 0.95).frame(width: size, height: size)
+        case "antigravity":
+            Image("AntigravityLogo").resizable().interpolation(.high).scaledToFit()
                 .frame(width: size * 0.95, height: size * 0.95).frame(width: size, height: size)
         default:
             Text(String(provider.agentName.prefix(1))).font(.system(size: size * 0.7, weight: .semibold)).foregroundStyle(Theme.text)

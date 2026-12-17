@@ -399,8 +399,9 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   from Rap (no file of its own to write yet), so it has no menu there.
   Checked: 142 tests (session over a scripted transport; the gate's
   loaded history replayed), and live in Rap Debug: a reply in 6s, with
-  its model, level, mode, context use and its own title. Not yet: its
-  logo (a letter for now), images from the composer checked live.
+  its model, level, mode, context use and its own title. Its mark is
+  Antigravity's logo (antigravity.google's PNG, cropped). Not yet: images
+  from the composer checked live.
 
 ### P1 as built (2026-12-17)
 
