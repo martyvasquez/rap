@@ -32,9 +32,9 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | 1 | Setup check | At launch: installed, at least the tested version, signed in; a sheet with Fix in Terminal; Rap ▸ Check Claude Setup… | The provider's status is known (not installed, too old, signed out, ready) with a fix for each | ✅ `account/read`, `codex --version`, `codex login` |
 | 2 | Start | A new conversation starts the agent at once (model menu ready before the first prompt); a restored one on its first prompt | Same | ✅ `thread/start` |
 | 3 | Resume on relaunch | The tab saves its session id; reopens with its history read from the transcript | History shown, the next prompt continues the same session | ✅ `thread/resume`, `thread/read` |
-| 4 | Clean shutdown | Close input, SIGTERM after 2 s, SIGKILL 5 s later; quitting stops all at once; no orphans | No process left after quit or tab close | ? check the app-server daemon |
+| 4 | Clean shutdown | Close input, SIGTERM after 2 s, SIGKILL 5 s later; quitting stops all at once; no orphans | No process left after quit or tab close | ✅ closing stdin is enough; no daemon left (gate) |
 | 5 | Exit and crash | An exit mid-turn shows as an error; an interrupted turn isn't one | Same | ✅ |
-| 6 | Identity | Rap identifies to Claude Code as the Agent SDK (`sdk-ts`, `CLAUDE_AGENT_SDK_CLIENT_APP=rap`) | The provider's own client-identity convention, if it has one | ? `clientInfo` in `initialize` |
+| 6 | Identity | Rap identifies to Claude Code as the Agent SDK (`sdk-ts`, `CLAUDE_AGENT_SDK_CLIENT_APP=rap`) | The provider's own client-identity convention, if it has one | ✅ `clientInfo` in `initialize` (in its user agent) |
 
 ### Prompting
 
@@ -42,7 +42,7 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 |---|---|---|---|---|
 | 7 | Prompt and streamed reply | Partial messages stream into Markdown | Text streams; Markdown renders | ✅ `item/agentMessage/delta` |
 | 8 | Thinking | Thinking deltas show while it thinks | Shown, or a "thinking" status | ⚠️ a summary only |
-| 9 | Prompts while working | Claude Code queues them; shown as queued; withdrawn back to the composer if stopped before the agent starts | Not lost; shown as queued or added | ⚠️ `turn/steer` adds to the running turn (no queue) |
+| 9 | Prompts while working | Claude Code queues them; shown as queued; withdrawn back to the composer if stopped before the agent starts | Not lost; shown as queued or added | ⚠️ `turn/steer` adds to the running turn, taken up when the model next can; also `thread/queue/*` |
 | 10 | Interrupt (esc) | `interrupt`; the turn ends quietly, "What should Claude do instead?" | Stops; no false error | ✅ `turn/interrupt` |
 | 11 | Images | Attach, paste, drop; shown in the prompt; full size on click | Image reaches the model | ✅ `localImage` |
 | 12 | Quotes | Select reply text, quote with comments, sent as Markdown; read back into cards | Provider-neutral (it's text) | ✅ nothing to do |
@@ -89,8 +89,9 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | 38 | Commit message drafting | `claude -p` on Haiku | Works when Claude isn't installed | ❌ see 2d |
 | 39 | Tests | Scripted transport, recorded replays, live tests (`RAP_LIVE=1`) | The same scenarios recorded for the provider | — |
 
-So with Codex, of 39: 18 ✅, 11 ⚠️ (Codex-specific UI), 3 ❌, 5 ? (plus
-Rewind, which Codex adds, and the tests).
+So with Codex, of 39: 20 ✅, 11 ⚠️ (Codex-specific UI), 3 ❌, 3 ? (plus
+Rewind, which Codex adds, and the tests). The P2 gate checked rows 1–5, 7,
+9–11, 26, 27 and 33 live (`docs/CODEX.md` ▸ C0 has the findings).
 The ⚠️ rows are most of the work, and most of them are where a provider
 differs in kind (modes, approvals, effort), not in degree.
 
@@ -312,7 +313,8 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   changes; **pass: every Claude row still passes, all replays green.**
   Also build the two half-done Claude features (slash commands, context
   usage), so the inventory is honest.
-- **P2. Codex gate** (`CODEX.md` C0).
+- **P2. Codex gate** (`CODEX.md` C0): **PASS**, 20/20 on Codex 0.178.0
+  (2026-12-17).
 - **P3. Codex provider:** adapter, setup, descriptor; Settings ▸ Agents;
   model menu grouped by provider; Codex modes, approvals and cards.
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
