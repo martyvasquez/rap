@@ -1,10 +1,49 @@
 # Activity: knowing when a run finishes or needs you
 
-Written 2026-12-16, not started. Today a conversation shows its turn time
+Written 2026-12-16; first round built (below). Today a conversation shows its turn time
 when it finishes, and a terminal beeps on its bell, but nothing tells you
 when you're in another tab or another app. This plan settles `PLAN.md`'s
 "Status dots: undecided" and brings back what Toasty's
 `Notifications/Activity.swift` did, built from Rap's own sessions.
+
+## Built: first round (2026-12-16, branch `activity`)
+
+Decided with Marty: a notifications dropdown like Rex's, a spinner on
+working tabs, a sound per kind. Nothing else yet.
+
+- **Spinner** in place of the icon on a tab whose conversation (any of its
+  panes) is working, and on the pane's header. On every tab, the one
+  you're on too. Tabs aren't coloured for attention by this (the existing
+  orange label while Claude waits on you is unchanged).
+- **Notifications:** a conversation that finishes (Done), fails (Error) or
+  asks for permission or a choice (Attention) while its pane isn't in front
+  of you (the active pane of the selected tab, in the key window, Rap
+  active) plays that kind's sound and is listed in the dropdown. One per
+  pane, the latest. In front of you: no sound, no entry. A turn you stopped,
+  or a tab closing, says nothing. Several at once: one sound.
+- **Cleared** when its pane is focused, however you get there; clicking it
+  (or ⏎) goes to its project, tab and pane. Closed panes drop out.
+- **The dropdown:** the eye in the title bar, left of Git, with the count
+  beside it; ⌘J (View ▸ Notifications…). Grouped Attention, Error, Done;
+  each row the kind's badge, the conversation's name, its project, how
+  long ago and its key; the highlighted row filled blue. No filter (2026-12-17:
+  not needed). While it's open, ⌘1…⌘9 go straight to the nth row's pane, as
+  in the project dropdown; ↑↓ and ⏎ too. "No notifications" when empty.
+- **Working** (2026-12-17), last in the dropdown: every conversation
+  running now, any project, longest running first, with how long it's been
+  going and a spinner. No sound, not in the eye's count, not cleared by
+  looking; it leaves when the turn ends (then Done, if you weren't looking).
+  One asking you shows under Attention instead. A new turn clears the
+  pane's old Done or Error. ⌘1…⌘9 number through it.
+- **Settings window** (Rap ▸ Settings…, ⌘,), one page: a sound for each
+  kind (any system sound, or None; picking one plays it; ▶ to hear it) and
+  a volume. Defaults: Glass (Done), Basso (Error), Ping (Attention), 60%.
+- Code: `Rap/Activity/` (`NotificationList` holds the rules, tested;
+  `ActivityCenter` ties them to panes and plays sounds;
+  `ActivityPopover`), `Conversation.alerts`, `Rap/App/SettingsWindow.swift`.
+  12 tests: the rules, and which alert a conversation raises.
+- Not in this round: OSC 7501 for programs in terminals (next phase), macOS
+  notifications, the Dock badge, Rex's other settings.
 
 ## The reference: Rex
 
@@ -20,8 +59,11 @@ sounds should be rate-limited.
 What Rex shows, from its settings (each can be turned on or off, per
 state):
 
-- **Tab indicators:** a spinner on unfocused working tabs, symbols for
-  blocked ones, a badge for done or failed ones not yet seen.
+- **Tab indicators:** working dots while a program runs, a progress pie
+  when it reports progress, and a needs-attention dot and message when it
+  is blocked or failed; a badge for done or failed ones not yet seen. A
+  "Use color for tab icons" setting chooses when tab icons draw in color.
+  (Read from Rex's settings text, not yet seen on screen.)
 - **Animated blocked tabs:** the icon bounces and the message scrolls; off
   leaves only the badge.
 - **Notifications** while Rex is in the background; clicking one opens the
@@ -34,8 +76,9 @@ state):
 
 **Claude Code and Codex already report it.** Both binaries contain the
 OSC 7501 sequence (Codex 0.177.4: `]7501;state=…`, `state=clear`; Claude
-Code 2.1.349 too), with no hook configured. Not yet watched live: run a
-prompt in a Rex tab and open the eye popover.
+Code 2.1.349 too), with no hook configured. Seen live for Claude Code
+(2026-12-16): a finished `claude` turn in a Rex tab showed under Done in
+the eye popover. Codex not yet watched.
 
 ## Rap's states
 
@@ -92,16 +135,68 @@ not on Claude Code's messages.
 ### A4. Activity popover
 
 An eye button in the title bar, as in Rex: every conversation (all
-projects) that is working, blocked, or has an unseen result, most urgent
-first, with its project, name, state and how long ago. Clicking one goes
-there. A filter field like the project popover's.
+projects) that is working, blocked, or has an unseen result. Clicking one
+goes there.
+
+For reference, Rex's (screenshots of Rex 1.0.1, 2026-12-16; a reference,
+not a spec):
+- A dropdown under the eye, in the project dropdown's style: rounded
+  panel, the eye button highlighted while it's open.
+- **Grouped by state**, each group under a small grey label ("Done");
+  groups in order of urgency (Blocked, Error, Working, Done; only Done
+  was seen).
+- **A row per program:** the tab's icon in a small rounded square, its
+  name on the first line ("Rex indicators and notifications", the
+  conversation's name), a grey second line under it (`electric-glade` in
+  Rex; in Rap, the project's name), and how long ago at the right
+  ("10m"). The selected row is filled with the accent colour.
+- **A Filter field at the bottom**, with a filter icon, like the
+  project dropdown's.
+- None reporting: "No processes are reporting activity".
+- **The filter's menu** (clicking its icon): which hosts (All Hosts,
+  Online Hosts, This Mac; Rex runs programs on remote hosts too), Show
+  Idle Processes, and Group by Session or Group by Priority (by state,
+  as above). Rap has no remote hosts; the idle and grouping choices
+  could carry over, with Group by Project in place of Session.
+
+For Rap, ↑↓ and ⏎ as in the project dropdown, and a shortcut for the
+eye with its key in the tooltip.
 
 ### A5. Settings
 
-One "Activity" group in Settings: per state (blocked, done, error) whether
-it shows a tab indicator, a notification, the Dock badge and a sound; a
-sound volume. Defaults: indicators and badge on, notifications on for
-blocked and error, sounds off.
+For reference, Rex's Settings ▸ Notifications (screenshots of Rex 1.0.1,
+2026-12-16; a reference, not a spec). Rap has no Settings window yet;
+this would be its first page.
+
+**The page:**
+- Badge Dock icon, Play sounds, and a Sound volume slider: the switches
+  over everything, above the per-state rows.
+- One row per state, **Working, Blocked, Error, Done**, each with its
+  icon (blue dots, orange no-entry sign, red warning triangle, green
+  check) and, under its name, what is on for it ("Tabs, Notifications,
+  Dock Badge, Sound"; "Tabs" alone for Working). The row opens the
+  state's page, with a back button in the title.
+- Include idle processes in activity (whether the eye popover lists
+  idle ones).
+- Animate blocked tabs: "Bounce the icon and scroll the message. The
+  badge always shows."
+- System Notifications: Terminal notifications, "Programs can send
+  notifications with OSC 9 or OSC 777." For Rap, with A6.
+
+**A state's page:**
+- Enable status, with the state's icon and one line: "Shown when a
+  program is busy or reports progress" (Working), "…needs you to
+  respond" (Blocked), "…finishes a task" (Done), "…reports that
+  something went wrong" (Error). Off turns the state off everywhere.
+- Show activity in tabs, Show system notifications, Badge Dock icon.
+- Play sound, and when it's on a Sound picker with a ▶ to hear it
+  (Rex's defaults: Attention for Blocked, Success for Done, Error for
+  Error). Working has no picker.
+
+**Defaults** (Rap's, not necessarily Rex's: the screenshots show one
+user's settings): Working shows in tabs only; Blocked, Error and Done
+show in tabs and badge the Dock; notifications on for Blocked and
+Error; sounds off; Animate blocked tabs on.
 
 ### A6. Terminal programs (OSC 7501)
 

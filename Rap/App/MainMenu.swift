@@ -12,6 +12,12 @@ enum MainMenu {
         return [update, setup]
     }
 
+    private static func settingsItem() -> NSMenuItem {
+        let i = NSMenuItem(title: "Settings…", action: #selector(SettingsWindow.show(_:)), keyEquivalent: ",")
+        i.target = SettingsWindow.shared
+        return i
+    }
+
     static func make() -> NSMenu {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Rap"
         let main = NSMenu()
@@ -19,6 +25,8 @@ enum MainMenu {
         let appItems: [NSMenuItem] = [
             item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
         ] + updateItems() + [
+            .separator(),
+            settingsItem(),
             .separator(),
             item("Hide \(name)", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -51,6 +59,7 @@ enum MainMenu {
         main.addItem(submenu: NSMenu(title: "View", items: [
             item("Switch Project…", #selector(AppDelegate.showSwitcher(_:)), "p"),
             item("Git…", #selector(AppDelegate.showGit(_:)), "g"),
+            item("Notifications…", #selector(AppDelegate.showActivity(_:)), "j"),
             .separator(),
             item("Full-Width Conversations", #selector(AppDelegate.toggleFullWidthConversations(_:))),
             .separator(),

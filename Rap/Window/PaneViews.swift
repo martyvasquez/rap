@@ -514,8 +514,12 @@ struct PaneTitle: View {
         let bright: Bool
         var body: some View {
             HStack(spacing: 7) {
-                SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
-                    .frame(width: 12, height: 12)
+                if conversation.phase == .working && !conversation.needsInput {
+                    WorkingSpinner(size: 12)
+                } else {
+                    SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
+                        .frame(width: 12, height: 12)
+                }
                 Text(conversation.displayTitle).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(conversation.needsInput ? Theme.attention : bright ? Theme.text : Theme.secondary)
             }

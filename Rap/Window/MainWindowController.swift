@@ -63,6 +63,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         installTitleBar()
         installClickFocus()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) {
+            [weak self] _ in MainActor.assumeIsolated { self?.markSeen() }
+        }
 
         state.$project
             .sink { [weak self] p in self?.watch(p) }
@@ -82,7 +85,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             newTab: { [weak self] in self?.newTab() },
             closeTab: { [weak self] tab in self?.close(tab) },
             closeOtherTabs: { [weak self] tab in self?.state.project?.closeOthers(than: tab) },
-            toggleGit: { [weak self] in self?.toggleGit() })
+            toggleGit: { [weak self] in self?.toggleGit() },
+            toggleActivity: { [weak self] in self?.toggleActivity() })
         let host = NSHostingView(rootView: TitleBar(state: state, actions: actions))
         host.sizingOptions = []
         host.translatesAutoresizingMaskIntoConstraints = false
@@ -176,6 +180,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         lastFocusKey = focusKey
         window.title = [project.name, tabTitle(tab)].compactMap { $0 }.joined(separator: " — ")
+        ActivityCenter.shared.prune()
+        markSeen()
+    }
+
+    /// The keyboard is in this window (or its dropdown), with Rap in front.
+    var isFront: Bool {
+        guard NSApp.isActive, let window, let key = NSApp.keyWindow else { return false }
+        return key === window || key.parent === window
+    }
+
+    /// The pane in front of you: the selected tab's active one.
+    var focusedPaneID: UUID? { isFront ? state.project?.selectedTab?.activePaneID : nil }
+
+    /// Its notification goes once you're looking at it.
+    private func markSeen() {
+        if let id = focusedPaneID { ActivityCenter.shared.seen(id) }
     }
 
     private var lastFocusKey = ""
@@ -407,7 +427,41 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { state.project?.git.checkRemote() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        state.project?.git.checkRemote()
+        markSeen()
+    }
+
+    // MARK: Notifications
+
+    func toggleActivity() {
+        if FloatingPanel.shared.justClosed(by: "activity") { return }
+        if state.activityOpen { FloatingPanel.shared.close() } else { openActivity() }
+    }
+
+    func openActivity() {
+        guard let window else { return }
+        FloatingPanel.shared.close()
+        ActivityCenter.shared.prune()
+        state.activityOpen = true
+        let view = ActivityPopover(center: .shared) { [weak self] entry in
+            FloatingPanel.shared.close()
+            AppDelegate.shared.go(to: entry, from: self)
+        }
+        let width: CGFloat = 340
+        FloatingPanel.shared.show(view, in: window, topLeft: CGPoint(x: window.frame.width - width - 12, y: Theme.titleBarHeight - 2),
+                                  width: width, style: .field, owner: "activity") { [weak self] in
+            self?.state.activityOpen = false
+            self?.refresh()
+        }
+    }
+
+    /// ⌘`n` while the notifications dropdown is open.
+    func openActivityEntry(number n: Int) {
+        guard let entry = ActivityCenter.shared.entry(number: n) else { NSSound.beep(); return }
+        FloatingPanel.shared.close()
+        AppDelegate.shared.go(to: entry, from: self)
+    }
 
     // MARK: Switcher
 

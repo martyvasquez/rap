@@ -1,0 +1,102 @@
+import AppKit
+import SwiftUI
+
+/// Rap ▸ Settings… (⌘,). One page for now: Notifications, each kind's sound.
+final class SettingsWindow: NSObject, NSWindowDelegate {
+    static let shared = SettingsWindow()
+    private var window: NSWindow?
+
+    @objc func show(_ sender: Any?) {
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 360),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Settings"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NotificationSettings())
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("RapSettings")
+        self.window = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) { window = nil }
+}
+
+struct NotificationSettings: View {
+    @AppStorage(Sounds.volumeKey) private var volume = Sounds.defaultVolume
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(NotificationList.order, id: \.self) { SoundRow(kind: $0) }
+            } header: {
+                Text("Sounds")
+            } footer: {
+                Text("Played when a conversation you aren't looking at finishes, fails or needs you. It also shows in the notifications dropdown (the eye in the title bar) until you go to it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                HStack(spacing: 10) {
+                    Text("Volume")
+                    Spacer()
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                    Slider(value: $volume, in: 0...1).frame(width: 180)
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct SoundRow: View {
+    let kind: Conversation.Alert
+    @AppStorage private var name: String
+
+    init(kind: Conversation.Alert) {
+        self.kind = kind
+        _name = AppStorage(wrappedValue: Sounds.defaults[kind] ?? Sounds.none, Sounds.key(for: kind))
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            KindBadge(kind: kind, size: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(kind.title)
+                Text(kind.explanation).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("", selection: $name) {
+                Text(Sounds.none).tag(Sounds.none)
+                Divider()
+                ForEach(Sounds.available, id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .onChange(of: name) { _, new in Sounds.play(named: new) }
+            Button { Sounds.play(named: name) } label: {
+                Image(systemName: "play.fill")
+            }
+            .buttonStyle(.borderless)
+            .disabled(name == Sounds.none)
+            .help("Play")
+        }
+    }
+}
+
+extension Conversation.Alert {
+    var explanation: String {
+        switch self {
+        case .done: "Claude finished a turn."
+        case .error: "A turn ended with an error, or Claude Code stopped."
+        case .attention: "Claude asks for permission or a choice."
+        }
+    }
+}
