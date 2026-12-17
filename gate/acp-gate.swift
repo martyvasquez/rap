@@ -8,6 +8,14 @@
 //   /tmp/acp-gate <project-dir> gemini --acp     # Gemini CLI
 //   /tmp/acp-gate <project-dir> grok agent stdio # Grok Build (never --always-approve)
 //
+// Grok Build seeds its sessions' mode from Claude Code's
+// permissions.defaultMode (its source: an "auto" there starts every ACP
+// session in auto-review, whose reviewer approves without asking the
+// client), and neither --permission-mode nor its own config undoes that.
+// For Grok the gate sets the mode itself after each session/new and
+// session/load with Grok's extension notification _x.ai/yolo_mode_changed,
+// and checks each mode and that the setting holds.
+//
 // Makes real model calls (keep them small on a free tier). Writes only in
 // the project dir; records every line to <project-dir>/acp-gate.jsonl.
 import CoreGraphics
@@ -181,6 +189,14 @@ final class ACP {
 }
 
 func text(_ s: String) -> JSON { ["type": "text", "text": s] }
+
+/// Grok's permission modes, set with its extension notification.
+enum GrokMode: String { case ask, auto, alwaysApprove = "always approve" }
+func setGrokMode(_ acp: ACP, _ session: String, _ mode: GrokMode) async {
+    acp.notify("_x.ai/yolo_mode_changed", ["sessionId": session, "yolo_mode": mode == .alwaysApprove, "auto_mode": mode == .auto])
+    try? await Task.sleep(nanoseconds: 500_000_000)
+    log("      Grok mode → \(mode.rawValue)")
+}
 func exists(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.path) }
 
 func descendants(of root: Int32) -> [Int32] {
@@ -235,6 +251,7 @@ func gate() async -> Bool {
     var caps: JSON = [:]
     var session = ""
     var configOptions: [JSON] = []
+    var isGrok = false
 
     do {
         log("— initialize")
@@ -242,6 +259,7 @@ func gate() async -> Bool {
                                                      "clientInfo": ["name": "rap-gate", "title": "Rap gate", "version": "0.1"]])
         caps = r["agentCapabilities"] as? JSON ?? [:]
         let info = r["agentInfo"] as? JSON ?? [:]
+        isGrok = (caps["_meta"] as? JSON)?.keys.contains { $0.hasPrefix("x.ai/") } == true
         record("initialize", (r["protocolVersion"] as? Int) == 1,
                "protocol \(r["protocolVersion"] ?? "?"), \(info["name"] ?? "?") \(info["version"] ?? "")")
         let s = caps["sessionCapabilities"] as? JSON ?? [:]
@@ -254,6 +272,7 @@ func gate() async -> Bool {
         let categories = configOptions.compactMap { $0["category"] as? String }
         let modes = ((n["modes"] as? JSON)?["availableModes"] as? [JSON] ?? []).compactMap { $0["id"] as? String }
         record("session/new", !session.isEmpty, "config options \(categories), modes \(modes)")
+        if isGrok { await setGrokMode(acp, session, .ask) }
 
         log("— prompt, streamed reply")
         let (r1, t1) = try await acp.prompt(session, [text("Reply with exactly the word HELLO.")])
@@ -262,16 +281,37 @@ func gate() async -> Bool {
 
         log("— permission: allow")
         acp.choose = "allow_once"
-        let (_, ta) = try await acp.prompt(session, [text("Run this shell command: touch allowed.txt — then reply DONE.")])
+        let (_, ta) = try await acp.prompt(session, [text("Run this shell command: echo ok > allowed.txt — then reply DONE.")])
         record("permission allowed", !ta.permissions.isEmpty && exists(dir.appendingPathComponent("allowed.txt")),
                "offered \(ta.permissions), tools \(ta.tools), file \(exists(dir.appendingPathComponent("allowed.txt")) ? "written" : "missing")")
 
         log("— permission: deny")
         acp.choose = "reject_once"
-        let (_, td) = try await acp.prompt(session, [text("Run this shell command: touch denied.txt — then reply DONE, or DENIED if it was refused.")])
+        let (_, td) = try await acp.prompt(session, [text("Run this shell command: echo ok > denied.txt — then reply DONE, or DENIED if it was refused.")])
         record("permission denied", !td.permissions.isEmpty && !exists(dir.appendingPathComponent("denied.txt")),
                "offered \(td.permissions), file \(exists(dir.appendingPathComponent("denied.txt")) ? "written" : "not written")")
         acp.choose = "allow_once"
+
+        if isGrok {
+            log("— Grok: the mode holds, and each mode")
+            let (_, t2) = try await acp.prompt(session, [text("Run this shell command: echo ok > again.txt — then reply DONE.")])
+            record("Grok: a later turn still asks (allowed)", !t2.permissions.isEmpty && exists(dir.appendingPathComponent("again.txt")),
+                   "offered \(t2.permissions), file \(exists(dir.appendingPathComponent("again.txt")) ? "written" : "missing")")
+            await setGrokMode(acp, session, .alwaysApprove)
+            let (_, ty) = try await acp.prompt(session, [text("Run this shell command: echo ok > yolo.txt — then reply DONE.")])
+            record("Grok: always approve runs without asking", ty.permissions.isEmpty && exists(dir.appendingPathComponent("yolo.txt")),
+                   "offered \(ty.permissions), file \(exists(dir.appendingPathComponent("yolo.txt")) ? "written" : "missing")")
+            await setGrokMode(acp, session, .auto)
+            let (_, tu) = try await acp.prompt(session, [text("Run this shell command: echo ok > auto.txt — then reply DONE, or BLOCKED if it was refused.")])
+            record("Grok: auto doesn't ask the client (its reviewer decides)", tu.permissions.isEmpty,
+                   "offered \(tu.permissions), file \(exists(dir.appendingPathComponent("auto.txt")) ? "written" : "not written")")
+            await setGrokMode(acp, session, .ask)
+            acp.choose = "reject_once"
+            let (_, tk) = try await acp.prompt(session, [text("Run this shell command: echo ok > ask-again.txt — then reply DONE, or DENIED if it was refused.")])
+            record("Grok: back to ask asks again (denied)", !tk.permissions.isEmpty && !exists(dir.appendingPathComponent("ask-again.txt")),
+                   "offered \(tk.permissions), file \(exists(dir.appendingPathComponent("ask-again.txt")) ? "written" : "not written")")
+            acp.choose = "allow_once"
+        }
 
         log("— cancel")
         let (rc, tc) = try await acp.prompt(session, [text("Count from 1 to 300, one number per line, nothing else.")]) { t in
@@ -339,6 +379,17 @@ func gate() async -> Bool {
             let (_, tl) = try await again.prompt(session, [text("What file did you create first in this conversation? Just its name.")])
             record("session/load replays history and continues", replayed.updates["user_message_chunk", default: 0] > 0
                    && tl.text.contains("allowed"), "replayed \(replayed.updates), reply \(tl.text.prefix(30).debugDescription)")
+            if isGrok {
+                // Found, not required: whether a loaded session keeps ask or
+                // needs the notification again (Rap sends it either way).
+                again.choose = "reject_once"
+                let (_, tn) = try await again.prompt(session, [text("Run this shell command: echo ok > loaded.txt — then reply DONE, or DENIED if it was refused.")])
+                log("INFO  Grok: a loaded session, before the mode is set again: \(tn.permissions.isEmpty ? "didn't ask" : "asked"), file \(exists(dir.appendingPathComponent("loaded.txt")) ? "written" : "not written")")
+                await setGrokMode(again, session, .ask)
+                let (_, tm) = try await again.prompt(session, [text("Run this shell command: echo ok > loaded-ask.txt — then reply DONE, or DENIED if it was refused.")])
+                record("Grok: a loaded session asks once the mode is set (denied)", !tm.permissions.isEmpty && !exists(dir.appendingPathComponent("loaded-ask.txt")),
+                       "offered \(tm.permissions), file \(exists(dir.appendingPathComponent("loaded-ask.txt")) ? "written" : "not written")")
+            }
         } catch { record("session/load", false, error.localizedDescription) }
         again.closeInput()
         if !(await waitUntil(3) { !again.process.isRunning }) { again.process.terminate() }
