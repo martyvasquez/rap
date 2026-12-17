@@ -310,6 +310,11 @@ struct ModelPicker: View {
     /// A model (nil: the agent's default) and, if picked, a reasoning level.
     private func choose(_ m: AgentInfo.Model?, effort e: String?) {
         FloatingPanel.shared.close()
+        // Remembered for "New conversations start with: the last one chosen".
+        let model = m?.value ?? (isCurrentAgent ? conversation.currentModel?.value : nil)
+        let sameModel = isCurrentAgent && model == conversation.currentModel?.value
+        NewConversationDefaults.remember(providerID: agent.id, model: model,
+                                         effort: e ?? (sameModel ? conversation.effort : nil))
         if isCurrentAgent {
             if let m, m.value != conversation.currentModel?.value { conversation.setModel(m.value) }
             if let e { conversation.setEffort(e == m?.defaultEffort ? nil : e) }

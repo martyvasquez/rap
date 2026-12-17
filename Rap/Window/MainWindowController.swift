@@ -241,9 +241,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             let v = NewTabHostingView(rootView: NewTabView(
                 projectName: project.name,
                 isPane: tab.isSplit,
-                openConversation: { [weak project, weak tab, weak pane] provider in
+                openConversation: { [weak project, weak tab, weak pane] in
                     guard let project, let tab, let pane else { return }
-                    project.openConversation(in: tab, pane: pane, provider: provider)
+                    let status = AgentStatus.shared
+                    let (provider, model, effort) = NewConversationDefaults.choice(
+                        start: NewConversationDefaults.start, last: NewConversationDefaults.last,
+                        pinned: NewConversationDefaults.pinned, defaultProvider: status.defaultProvider,
+                        usable: status.usable, models: ModelCatalog.models)
+                    project.openConversation(in: tab, pane: pane, model: model, effort: effort, provider: provider)
                 },
                 openTerminal: { [weak project, weak tab, weak pane] in
                     guard let project, let tab, let pane else { return }

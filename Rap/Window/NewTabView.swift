@@ -8,7 +8,8 @@ struct NewTabView: View {
     let projectName: String
     /// In a split: "New pane in…".
     var isPane = false
-    let openConversation: (Provider) -> Void
+    /// Starts a conversation with what Settings says new ones start with.
+    let openConversation: () -> Void
     let openTerminal: () -> Void
     @ObservedObject var status = AgentStatus.shared
 
@@ -20,7 +21,7 @@ struct NewTabView: View {
             Text("New \(isPane ? "pane" : "tab") in \(projectName)").foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 4) {
                 // One conversation: its agent, model and reasoning are chosen in the composer.
-                choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true) { openConversation(status.defaultProvider) }
+                choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true) { openConversation() }
                 choice(mark: ">_", title: "Open a terminal", note: "t", enabled: true, action: openTerminal)
             }
         }
@@ -61,10 +62,10 @@ final class NewTabHostingView: NSHostingView<NewTabView> {
         guard mods.isEmpty else { return super.keyDown(with: event) }
         let status = AgentStatus.shared
         switch event.keyCode {
-        case 36, 76: rootView.openConversation(status.defaultProvider)   // Return, Enter
+        case 36, 76: rootView.openConversation()   // Return, Enter
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case "c": rootView.openConversation(status.defaultProvider)
+            case "c": rootView.openConversation()
             case "t": rootView.openTerminal()
             default: super.keyDown(with: event)
             }

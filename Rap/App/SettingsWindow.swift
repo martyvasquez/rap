@@ -91,14 +91,11 @@ private struct AgentsSection: View {
                     }
                 }
             }
-            Picker("New conversations use", selection: Binding(get: { status.defaultProvider.id },
-                                                              set: { id in Providers.provider(id: id).map(status.setDefault) })) {
-                ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { Text($0.productName).tag($0.id) }
-            }
+            NewConversationRows(status: status)
         } header: {
             Text("Agents")
         } footer: {
-            Text("Rap needs one of these. Each new tab offers the ones that are on; ⏎ starts the one chosen here.")
+            Text("Rap needs one of these. In a conversation, the model button chooses the agent, model and reasoning.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { status.refresh() }
@@ -122,6 +119,69 @@ private struct AgentsSection: View {
         default:
             return nil
         }
+    }
+}
+
+/// "New conversations start with": the last one chosen in the picker, each
+/// agent's own default (with which agent), or a pinned agent, model and
+/// reasoning.
+private struct NewConversationRows: View {
+    @ObservedObject var status: AgentStatus
+    @State private var start = NewConversationDefaults.start
+    @State private var pinned = NewConversationDefaults.pinned
+
+    private var agents: [Provider] { Providers.all.filter { status.usable($0) } }
+
+    var body: some View {
+        Picker("New conversations start with", selection: $start) {
+            Text("The last one chosen").tag(NewConversationDefaults.Start.last)
+            Text("An agent’s own default").tag(NewConversationDefaults.Start.agentDefault)
+            Text("A model I choose").tag(NewConversationDefaults.Start.pinned)
+        }
+        .onChange(of: start) { _, v in
+            NewConversationDefaults.start = v
+            if v == .pinned, pinned == nil { pin(status.defaultProvider.id, model: nil, effort: nil) }
+        }
+        switch start {
+        case .last:
+            LabeledContent("Last chosen", value: lastWords)
+        case .agentDefault:
+            Picker("Agent", selection: Binding(get: { status.defaultProvider.id },
+                                               set: { id in Providers.provider(id: id).map(status.setDefault) })) {
+                ForEach(agents, id: \.id) { Text($0.productName).tag($0.id) }
+            }
+        case .pinned:
+            let agentID = pinned?.providerID ?? status.defaultProvider.id
+            let models = ModelCatalog.models(agentID)
+            Picker("Agent", selection: Binding(get: { agentID }, set: { pin($0, model: nil, effort: nil) })) {
+                ForEach(agents, id: \.id) { Text($0.productName).tag($0.id) }
+            }
+            Picker("Model", selection: Binding(get: { pinned?.model ?? "" }, set: { pin(agentID, model: $0.isEmpty ? nil : $0, effort: nil) })) {
+                Text("Its default").tag("")
+                ForEach(models, id: \.value) { Text($0.name).tag($0.value) }
+            }
+            let efforts = models.first { $0.value == pinned?.model }?.efforts ?? []
+            if !efforts.isEmpty {
+                Picker("Reasoning", selection: Binding(get: { pinned?.effort ?? "" },
+                                                       set: { pin(agentID, model: pinned?.model, effort: $0.isEmpty ? nil : $0) })) {
+                    Text("The model’s default").tag("")
+                    ForEach(efforts, id: \.self) { Text(ModelPicker.effortLabel($0)).tag($0) }
+                }
+            }
+        }
+    }
+
+    private func pin(_ agent: String, model: String?, effort: String?) {
+        pinned = .init(providerID: agent, model: model, effort: effort)
+        NewConversationDefaults.pinned = pinned
+    }
+
+    private var lastWords: String {
+        guard let l = NewConversationDefaults.last, let p = Providers.provider(id: l.providerID) else {
+            return "None yet (each agent’s default until you choose one)"
+        }
+        let model = ModelCatalog.models(p.id).first { $0.value == l.model }?.name ?? l.model ?? "its default model"
+        return [p.productName, model, l.effort.map(ModelPicker.effortLabel)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

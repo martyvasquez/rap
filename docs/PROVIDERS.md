@@ -160,6 +160,12 @@ Providers add and retire models often. Rap ships **no model list**:
   unavailable.
 - **New models are shown.** Per-model hiding, when it comes, hides what you
   chose to hide; new arrivals are visible until you hide them.
+- **Built (2026-12-17): Settings ▸ Agents ▸ "New conversations start
+  with"**: the last one chosen in the picker (agent, model, reasoning), an
+  agent's own default (which agent, chosen there; the default), or a model
+  pinned there (agent, model, reasoning). A remembered or pinned model
+  that's gone falls back to its agent's default; a level the model doesn't
+  take, to the model's default; an agent turned off, to the default agent.
 
 ### d. Someone who only uses Codex?
 
