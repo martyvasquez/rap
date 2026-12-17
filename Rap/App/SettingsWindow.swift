@@ -74,7 +74,10 @@ private struct AgentsSection: View {
 
     var body: some View {
         Section {
-            ForEach(Providers.all, id: \.id) { p in
+            // Each list keyed apart: the same agent ids in two lists of one
+            // section are taken for the same rows (the second drew twice and
+            // hid the first, 2026-12-17).
+            ForEach(Providers.all.map { ("status-" + $0.id, $0) }, id: \.0) { _, p in
                 let state = status.state(p)
                 HStack {
                     Toggle(isOn: Binding(get: { AgentStatus.isEnabled(p) }, set: { status.setEnabled(p, $0) })) {
@@ -91,7 +94,9 @@ private struct AgentsSection: View {
                     }
                 }
             }
-            ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { p in DefaultModeRow(provider: p) }
+            ForEach(Providers.all.filter { status.usable($0) }.map { ("mode-" + $0.id, $0) }, id: \.0) { _, p in
+                DefaultModeRow(provider: p)
+            }
             NewConversationRows(status: status)
         } header: {
             Text("Agents")
