@@ -119,6 +119,30 @@ import Testing
         #expect(CodexProvider.choices(nil, forCommand: false).map(\.kind) == [.allowOnce, .allowAlways, .rejectOnce, .rejectAndStop])
     }
 
+    /// A saved thread's turns (as thread/turns/list gives them, from a
+    /// real probe) become the conversation's history.
+    @Test func savedTurnsBecomeHistory() {
+        let turns: [JSONObject] = [
+            ["id": "t1", "status": "completed", "startedAt": 1797530352.0, "items": [
+                ["type": "userMessage", "id": "u1", "content": [["type": "text", "text": "Reply HELLO"]]],
+                ["type": "agentMessage", "id": "m1", "text": "HELLO"],
+            ]],
+            ["id": "t2", "status": "completed", "startedAt": 1797530354.0, "items": [
+                ["type": "userMessage", "id": "u2", "content": [["type": "text", "text": "touch it"]]],
+                ["type": "commandExecution", "id": "x1", "command": "/bin/zsh -lc 'touch a.txt'", "status": "completed", "exitCode": 0,
+                 "aggregatedOutput": "", "commandActions": [["type": "unknown", "command": "touch a.txt"]]],
+                ["type": "agentMessage", "id": "m2", "text": "DONE"],
+            ]],
+        ]
+        let c = Conversation(cwd: Self.cwd, provider: Providers.codex, makeSession: { _, _ in fatalError() })
+        let h = CodexHistory.shared.history(turns, Self.cwd)
+        for e in h.entries { for u in e.updates { c.apply(u, live: false) } }
+        #expect(c.items.map(\.text) == ["Reply HELLO", "HELLO", "touch it", "", "DONE"])
+        #expect(c.items[3].toolName == "Run" && c.items[3].finalized)
+        #expect(c.items[1].entryUUID == "t1")   // a fork from this reply cuts after turn t1
+        #expect(h.entries.first?.date == Date(timeIntervalSince1970: 1797530352))
+    }
+
     /// The P2 gate's real session (Fixtures/codex-gate-0.178.0.jsonl), its
     /// notifications replayed into a conversation.
     @Test func theGatesSessionReplays() async throws {

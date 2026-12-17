@@ -11,11 +11,10 @@ final class CodexSession: AgentSession {
     var onMessage: ((JSONObject) -> Void)?
 
     let transport: AgentTransport
+    private let rpc: JSONRPCClient
     private let cwd: String
     private let launch: AgentLaunch
     private let translator: CodexTranslator
-    private var nextID = 1
-    private var waiting: [Int: CheckedContinuation<JSONBox, Error>] = [:]
     /// Approvals waiting on the user, by request id (Codex's JSON-RPC id).
     private var pendingApprovals: [String: Any] = [:]
     private var stopping = false
@@ -42,8 +41,12 @@ final class CodexSession: AgentSession {
         self.cwd = cwd
         self.launch = launch
         translator = CodexTranslator(live: true, cwd: cwd)
-        transport.onLine = { [weak self] in self?.receive($0) }
-        transport.onExit = { [weak self] status, stderr in self?.exited(status, stderr) }
+        rpc = JSONRPCClient(transport: transport)
+        rpc.agentName = "Codex"
+        rpc.onMessage = { [weak self] in self?.onMessage?($0) }
+        rpc.onNotification = { [weak self] in self?.notification($0, $1) }
+        rpc.onRequest = { [weak self] in self?.serverRequest($0, $1, id: $2) }
+        rpc.onExit = { [weak self] status, stderr in self?.exited(status, stderr) }
     }
 
     convenience init(codex: String, cwd: String, launch: AgentLaunch, environment: [String: String]) {
@@ -140,7 +143,7 @@ final class CodexSession: AgentSession {
         case .allow: answer = "accept"
         case .deny(_, let interrupt): answer = interrupt ? "cancel" : "decline"
         }
-        write(["id": rpcID, "result": ["decision": answer]])
+        rpc.respond(to: rpcID, result: ["decision": answer])
     }
 
     /// Applies from the next turn.
@@ -193,50 +196,13 @@ final class CodexSession: AgentSession {
 
     // MARK: JSON-RPC
 
-    private func write(_ m: JSONObject) {
-        guard let data = try? JSONSerialization.data(withJSONObject: m) else { return }
-        transport.write(data)
-    }
-
-    private func notify(_ method: String, _ params: JSONObject = [:]) { write(["method": method, "params": params]) }
+    private func notify(_ method: String, _ params: JSONObject = [:]) { rpc.notify(method, params) }
 
     private func request(_ method: String, _ params: JSONObject, timeout: TimeInterval = 60) async throws -> JSONObject {
-        guard transport.isRunning || !isRunning else { throw AgentError.notRunning }
-        let id = nextID
-        nextID += 1
-        let box: JSONBox = try await withCheckedThrowingContinuation { c in
-            waiting[id] = c
-            write(["id": id, "method": method, "params": params])
-            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.timedOut(method))
-                }
-            }
-        }
-        return box.value
+        try await rpc.request(method, params, timeout: timeout)
     }
 
-    private func receive(_ line: Data) {
-        guard let m = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { return }
-        onMessage?(m)
-        let method = m["method"] as? String
-        // A response to one of Rap's requests.
-        if method == nil, let id = m["id"] as? Int {
-            guard let c = waiting.removeValue(forKey: id) else { return }
-            if let error = m["error"] as? JSONObject {
-                c.resume(throwing: AgentError.refused(error["message"] as? String ?? "Codex refused the request."))
-            } else {
-                c.resume(returning: JSONBox(value: m["result"] as? JSONObject ?? [:]))
-            }
-            return
-        }
-        guard let method else { return }
-        let params = m["params"] as? JSONObject ?? [:]
-        // A request from Codex: approvals.
-        if let rpcID = m["id"] {
-            serverRequest(method, params, id: rpcID)
-            return
-        }
+    private func notification(_ method: String, _ params: JSONObject) {
         switch method {
         case "turn/started":
             turnID = (params["turn"] as? JSONObject)?["id"] as? String ?? turnID
@@ -284,14 +250,12 @@ final class CodexSession: AgentSession {
                 choices: CodexProvider.choices(nil, forCommand: false))))
         default:
             // Not handled yet (questions, MCP elicitations, …): say so rather than hang.
-            write(["id": rpcID, "error": ["code": -32601, "message": "Rap doesn't handle \(method) yet."]])
+            rpc.respond(to: rpcID, errorCode: -32601, message: "Rap doesn't handle \(method) yet.")
         }
     }
 
     private func exited(_ status: Int32, _ stderr: String) {
         isRunning = false
-        for (_, c) in waiting { c.resume(throwing: AgentError.exited("Codex stopped.")) }
-        waiting.removeAll()
         let error: String? = stopping ? nil : (stderr.isEmpty ? "Codex stopped (status \(status))." : stderr)
         onEvent?(.exited(status: status, error: error))
     }

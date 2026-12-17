@@ -59,6 +59,8 @@ final class Conversation: ObservableObject, Identifiable {
     /// How full the context window is, 0–100.
     @Published internal(set) var contextPercent: Double?
     @Published internal(set) var turnStarted: Date?
+    /// The history is being read from the agent (a restored Codex conversation).
+    @Published internal(set) var historyLoading = false
     /// Claude Code's guess at the next prompt (its prompt suggestions), shown
     /// in the empty composer in place of the placeholder; Tab takes it.
     @Published internal(set) var suggestion: String?

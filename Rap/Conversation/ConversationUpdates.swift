@@ -172,7 +172,26 @@ extension Conversation {
     /// A saved session's history, from the provider's store. `upTo`: a
     /// fork's, cut where it forks.
     func loadHistory(_ id: String, upTo: String? = nil, takeTitle: Bool = true) {
-        guard let history = provider.history(sessionID: id, upTo: upTo) else { return }
+        if let history = provider.history(sessionID: id, upTo: upTo) {
+            show(history, takeTitle: takeTitle)
+            return
+        }
+        // Read from the agent: it arrives later, and goes before anything
+        // already in the tab (a prompt sent meanwhile).
+        historyLoading = true
+        Task { [weak self] in
+            guard let self else { return }
+            let history = await self.provider.loadHistory(sessionID: id, upTo: upTo, cwd: self.cwd)
+            self.historyLoading = false
+            guard let history else { return }
+            let since = self.items
+            self.items = []
+            self.show(history, takeTitle: takeTitle)
+            self.items += since
+        }
+    }
+
+    private func show(_ history: AgentHistory, takeTitle: Bool) {
         if title == nil, takeTitle { title = history.title }
         for entry in history.entries {
             let before = items.count

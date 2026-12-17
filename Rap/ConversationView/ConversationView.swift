@@ -36,7 +36,13 @@ struct ConversationView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if conversation.items.isEmpty { EmptyConversation(projectName: projectName) }
+                    if conversation.items.isEmpty {
+                        if conversation.historyLoading {
+                            Text("Loading the conversation…").foregroundStyle(Theme.faint).font(Theme.content).padding(.leading, 22)
+                        } else {
+                            EmptyConversation(projectName: projectName)
+                        }
+                    }
                     TranscriptView(conversation: conversation)
                 }
                 .textSelection(.enabled)

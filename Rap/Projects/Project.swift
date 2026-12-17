@@ -69,6 +69,9 @@ final class Tab: ObservableObject, Identifiable {
     @Published fileprivate(set) var zoomedPaneID: UUID?
     /// Each conversation pane's phase, so the tab redraws its spinner.
     fileprivate var workingWatch: [UUID: AnyCancellable] = [:]
+    /// Each conversation's session id and name: saved as soon as they change
+    /// (not only at the next unrelated save), so a crash doesn't lose them.
+    fileprivate var saveWatch: [UUID: AnyCancellable] = [:]
     /// Panes floating over the split as cards, back to front. They aren't in
     /// `layout`.
     @Published fileprivate(set) var floats: [Float] = []
@@ -214,6 +217,8 @@ final class Project: ObservableObject, Identifiable {
             tab.workingWatch[pane.id] = c.$phase.removeDuplicates().dropFirst().sink { [weak tab] _ in
                 tab?.objectWillChange.send()
             }
+            tab.saveWatch[pane.id] = c.$sessionID.removeDuplicates().combineLatest(c.$title.removeDuplicates())
+                .dropFirst().sink { _ in ProjectStore.shared.setNeedsSave() }
         }
         if case .terminal(let session) = content {
             ActivityCenter.shared.watch(session, in: pane, of: tab, project: self)

@@ -301,6 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // quitting waits at most a few seconds however many tabs there are.
         let panes = store.projects.flatMap(\.tabs).flatMap(\.panes)
         AgentSessions.stopAll(panes.compactMap { $0.conversation?.session })
+        CodexHistory.shared.stop()
         panes.forEach { $0.terminal?.terminate() }
     }
 

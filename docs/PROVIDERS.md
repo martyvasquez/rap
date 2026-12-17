@@ -321,8 +321,13 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   choices-based permission card; P3c the new tab offering each agent that's
   on (⏎ the default; c Claude, x Codex), Settings ▸ Agents (each agent's
   state, a switch, the default), the setup sheet only when no agent that's
-  on is ready, model lists cached per agent. Next: P3d restoring a Codex
-  conversation's history by paging.)
+  on is ready, model lists cached per agent; P3d a restored Codex
+  conversation's history, paged from a short-lived app-server shared by
+  all restored Codex tabs (`CodexHistory`), through a JSON-RPC client the
+  ACP adapter will reuse (`JSONRPCClient`).
+  Still to do for Codex: its reasoning-effort choice, plan mode, questions
+  (`item/tool/requestUserInput`), "don't ask again for this command", and
+  a setup sheet that covers Codex as Claude Code's does.)
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.

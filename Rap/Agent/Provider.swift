@@ -17,8 +17,11 @@ protocol Provider: AnyObject {
     var modes: [AgentMode] { get }
     /// A new session (resumed or forked per `launch`).
     func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession
-    /// A saved session's history (up to and including `upTo`, for a fork).
+    /// A saved session's history (up to and including `upTo`, for a fork),
+    /// when it can be read at once (a file); nil otherwise.
     func history(sessionID: String, upTo: String?) -> AgentHistory?
+    /// The same, read from the agent (a process to ask, pages to fetch).
+    func loadHistory(sessionID: String, upTo: String?, cwd: String) async -> AgentHistory?
     /// How to tell it's installed, recent enough and signed in.
     var check: ProviderCheck { get }
 }
@@ -34,6 +37,12 @@ struct ProviderCheck: Sendable {
     var signedIn: @Sendable (String) -> Bool?
 }
 
+
+extension Provider {
+    func loadHistory(sessionID: String, upTo: String?, cwd: String) async -> AgentHistory? {
+        history(sessionID: sessionID, upTo: upTo)
+    }
+}
 
 /// What a provider can do; a control shows only when its capability does.
 struct AgentCapabilities: OptionSet {
@@ -189,8 +198,12 @@ final class CodexProvider: Provider {
         return CodexSession(codex: codex, cwd: cwd, launch: launch, environment: env.variables)
     }
 
-    /// Restoring a Codex conversation comes with paging (P3d).
+    /// Codex's history is behind app-server: read with `loadHistory`.
     func history(sessionID: String, upTo: String?) -> AgentHistory? { nil }
+
+    func loadHistory(sessionID: String, upTo: String?, cwd: String) async -> AgentHistory? {
+        await CodexHistory.shared.read(thread: sessionID, upTo: upTo, cwd: cwd)
+    }
 
     /// 0.178.0 passed the P2 gate. `codex login status` prints on stderr.
     let check = ProviderCheck(binary: "codex", minimumVersion: "0.178.0", signInArguments: ["login", "status"]) { text in
