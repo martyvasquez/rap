@@ -91,6 +91,7 @@ private struct AgentsSection: View {
                     }
                 }
             }
+            ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { p in DefaultModeRow(provider: p) }
             NewConversationRows(status: status)
         } header: {
             Text("Agents")
@@ -119,6 +120,61 @@ private struct AgentsSection: View {
         default:
             return nil
         }
+    }
+}
+
+/// An agent's default permission mode: the mode new conversations start
+/// in, where it comes from (its own settings file, or its built-in
+/// default), and the front project's own if it overrides it. "Open…" opens
+/// the file to change it; Rap doesn't write the agents' settings itself.
+private struct DefaultModeRow: View {
+    let provider: Provider
+
+    var body: some View {
+        let user = provider.defaultMode(cwd: nil)
+        let project = AppDelegate.shared.frontProject
+        let here = project.flatMap { provider.defaultMode(cwd: $0.path) }
+        LabeledContent {
+            HStack(spacing: 8) {
+                if let file = user?.file ?? editableFile {
+                    Button("Open…") { open(file) }.controlSize(.small)
+                }
+            }
+        } label: {
+            Text("\(provider.productName) default permissions")
+            Text(describe(user)).font(.caption).foregroundStyle(.secondary)
+            if let here, here.fromProject, let project {
+                Text("In \(project.name): \(describe(here)) (this project overrides it)")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    /// "Auto mode · from ~/.claude/settings.json".
+    private func describe(_ d: DefaultMode?) -> String {
+        guard let d else { return "Unknown" }
+        let name = provider.modes.first { $0.id == d.mode }?.name ?? d.mode
+        guard let file = d.file else { return "\(name) · \(provider.productName)’s built-in default" }
+        return "\(name) · from \((file as NSString).abbreviatingWithTildeInPath)"
+    }
+
+    /// Where the default would go when it isn't set yet.
+    private var editableFile: String? {
+        switch provider.id {
+        case "claude": ClaudeProvider.userSettingsFile
+        case "codex": CodexProvider.configFile
+        default: nil
+        }
+    }
+
+    /// Opens it in the app for its type (a text editor), creating an empty one if needed.
+    private func open(_ file: String) {
+        if !FileManager.default.fileExists(atPath: file) {
+            try? FileManager.default.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: file, contents: Data(file.hasSuffix(".json") ? "{}\n".utf8 : "".utf8))
+        }
+        let url = URL(fileURLWithPath: file)
+        if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 }
 

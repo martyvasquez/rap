@@ -24,6 +24,18 @@ protocol Provider: AnyObject {
     func loadHistory(sessionID: String, upTo: String?, cwd: String) async -> AgentHistory?
     /// How to tell it's installed, recent enough and signed in.
     var check: ProviderCheck { get }
+    /// The mode new conversations start in, from the agent's own settings
+    /// (a project's if `cwd` has its own), and where that comes from.
+    func defaultMode(cwd: String?) -> DefaultMode?
+}
+
+/// An agent's default permission mode and its source.
+struct DefaultMode: Equatable {
+    var mode: String
+    /// The settings file it's from; nil: the agent's built-in default.
+    var file: String?
+    /// From the project's own settings rather than the user's.
+    var fromProject = false
 }
 
 /// How to check a provider is there (part of its descriptor).
@@ -127,6 +139,33 @@ final class ClaudeProvider: Provider {
 
     func history(sessionID: String, upTo: String?) -> AgentHistory? { ClaudeHistory.read(sessionID, upTo: upTo) }
 
+    /// `permissions.defaultMode` as Claude Code resolves it: the project's
+    /// local settings, then the project's, then the user's; else its own
+    /// default ("default": ask before edits).
+    func defaultMode(cwd: String?) -> DefaultMode? {
+        let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".claude")
+        var files: [(String, Bool)] = []
+        if let cwd {
+            files.append(((cwd as NSString).appendingPathComponent(".claude/settings.local.json"), true))
+            files.append(((cwd as NSString).appendingPathComponent(".claude/settings.json"), true))
+        }
+        files.append(((configDir as NSString).appendingPathComponent("settings.json"), false))
+        for (f, project) in files {
+            guard let data = FileManager.default.contents(atPath: f),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? JSONObject,
+                  let mode = (json["permissions"] as? JSONObject)?["defaultMode"] as? String else { continue }
+            return DefaultMode(mode: mode, file: f, fromProject: project)
+        }
+        return DefaultMode(mode: "default", file: nil)
+    }
+
+    /// Where the user's default lives (to open it from Settings).
+    static var userSettingsFile: String {
+        ((ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]
+          ?? (NSHomeDirectory() as NSString).appendingPathComponent(".claude")) as NSString).appendingPathComponent("settings.json")
+    }
+
     let check = ProviderCheck(binary: "claude", extraDirectories: ["\(NSHomeDirectory())/.claude/local"],
                               minimumVersion: "2.1.348", signInArguments: ["auth", "status", "--json"],
                               signedIn: { text in
@@ -215,6 +254,38 @@ final class CodexProvider: Provider {
         return CodexSession(codex: codex, cwd: cwd, launch: launch, environment: env.variables)
     }
 
+    /// `approval_policy` and `sandbox_mode` in `~/.codex/config.toml` (the
+    /// top level; read simply, not as full TOML); else Codex's own default,
+    /// on-request with workspace-write (Auto), as it reported in the gate.
+    func defaultMode(cwd: String?) -> DefaultMode? {
+        let file = Self.configFile
+        guard let text = try? String(contentsOfFile: file, encoding: .utf8), let mode = Self.mode(fromConfig: text) else {
+            return DefaultMode(mode: "auto", file: nil)
+        }
+        return DefaultMode(mode: mode, file: file)
+    }
+
+    /// The mode a config.toml sets at its top level; nil when it sets none.
+    static func mode(fromConfig text: String) -> String? {
+        var approval: String?, sandbox: String?
+        for line in text.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("[") { break }   // only the top-level keys
+            let parts = t.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { continue }
+            let value = String(parts[1].split(separator: "#").first ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+            if parts[0] == "approval_policy" { approval = value }
+            if parts[0] == "sandbox_mode" { sandbox = value }
+        }
+        guard approval != nil || sandbox != nil else { return nil }
+        return mode(approval: approval ?? "on-request", sandbox: sandbox ?? "workspace-write") ?? "auto"
+    }
+
+    static var configFile: String {
+        ((ProcessInfo.processInfo.environment["CODEX_HOME"] ?? (NSHomeDirectory() as NSString).appendingPathComponent(".codex"))
+            as NSString).appendingPathComponent("config.toml")
+    }
+
     /// Codex's history is behind app-server: read with `loadHistory`.
     func history(sessionID: String, upTo: String?) -> AgentHistory? { nil }
 
@@ -243,6 +314,8 @@ final class UnknownProvider: Provider {
     let check = ProviderCheck(binary: "", minimumVersion: "0", signInArguments: []) { _ in nil }
 
     init(id: String) { self.id = id }
+
+    func defaultMode(cwd: String?) -> DefaultMode? { nil }
 
     func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession {
         throw AgentError.refused("This conversation is with “\(id)”, which this version of Rap doesn’t know. Update Rap to continue it.")

@@ -190,10 +190,11 @@ final class Project: ObservableObject, Identifiable {
     /// first prompt.
     func openConversation(in tab: Tab, pane: Pane? = nil, sessionID: String? = nil, model: String? = nil, effort: String? = nil,
                           title: String? = nil, fork: Conversation.ForkSource? = nil, handoff: Handoff? = nil,
-                          carried: [ConversationItem] = [], provider: Provider = Providers.claude, restoring: Bool = false) {
+                          carried: [ConversationItem] = [], mode: String? = nil, provider: Provider = Providers.claude,
+                          restoring: Bool = false) {
         let conversation = Conversation(cwd: path, sessionID: sessionID, pickedModel: model, effort: effort, title: title,
                                         forkSource: sessionID == nil ? fork : nil, handoff: sessionID == nil ? handoff : nil,
-                                        carried: carried, provider: provider)
+                                        carried: carried, mode: mode, provider: provider)
         setContent(.conversation(conversation), of: pane ?? tab.activePane, in: tab)
         if !restoring, sessionID == nil, fork == nil { conversation.startIfNeeded() }
     }
@@ -471,6 +472,8 @@ final class Project: ObservableObject, Identifiable {
         var provider: String?
         /// The reasoning effort chosen in it (Codex).
         var effort: String?
+        /// The permission mode chosen in it (not the agent's default).
+        var mode: String?
         /// A handoff not sent yet (P4): where from, and the text it sends.
         var handoffSource: String?
         var handoffContext: String?
@@ -506,7 +509,8 @@ final class Project: ObservableObject, Identifiable {
         case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory, name: pane.customName)
         case .conversation(let c):
             SavedTab(kind: "conversation", sessionID: c.sessionID, provider: c.provider.id, effort: c.effort,
-                     handoffSource: c.handoff?.source, handoffContext: c.handoff?.context, model: c.pickedModel, title: c.title,
+                     mode: c.chosenMode, handoffSource: c.handoff?.source, handoffContext: c.handoff?.context,
+                     model: c.pickedModel, title: c.title,
                      forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
         }
     }
@@ -545,7 +549,7 @@ final class Project: ObservableObject, Identifiable {
             let provider = Providers.provider(id: s.provider) ?? UnknownProvider(id: s.provider ?? "unknown")
             let handoff = s.handoffSource.flatMap { src in s.handoffContext.map { Handoff(source: src, context: $0) } }
             openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, effort: s.effort, title: s.title, fork: fork,
-                             handoff: handoff,
+                             handoff: handoff, mode: s.mode,
                              provider: provider, restoring: true)
         }
     }

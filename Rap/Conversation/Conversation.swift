@@ -144,7 +144,7 @@ final class Conversation: ObservableObject, Identifiable {
     internal var informational: [String: ConversationItem] = [:]
 
     init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, effort: String? = nil, title: String? = nil,
-         forkSource: ForkSource? = nil, handoff: Handoff? = nil, carried: [ConversationItem] = [],
+         forkSource: ForkSource? = nil, handoff: Handoff? = nil, carried: [ConversationItem] = [], mode: String? = nil,
          provider: Provider = Providers.claude, makeSession: SessionFactory? = nil) {
         self.id = id
         self.cwd = cwd
@@ -155,10 +155,15 @@ final class Conversation: ObservableObject, Identifiable {
         self.title = title
         self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
         models = ModelCatalog.models(provider.id)
-        // Until Claude Code says, the mode it will start in, from the settings files.
-        if let mode = Self.configuredDefaultMode(cwd: cwd) {
-            permissionMode = mode
+        // Until the agent says, the mode it will start in, from its own settings.
+        if let d = provider.defaultMode(cwd: cwd) {
+            permissionMode = d.mode
+            noteOffered(d.mode)
+        }
+        // A mode chosen in this tab before (restored): back in force when it starts.
+        if let mode, provider.modes.contains(where: { $0.id == mode }) {
             noteOffered(mode)
+            setPermissionMode(mode)
         }
         if let handoff {
             // Carried over from another agent: its conversation greyed, then the line.
@@ -392,9 +397,15 @@ final class Conversation: ObservableObject, Identifiable {
         }
     }
 
+    /// The mode chosen in this tab (not the agent's default): saved with the
+    /// tab and put back when it's restored.
+    internal(set) var chosenMode: String?
+
     func setPermissionMode(_ mode: String) {
         let previous = permissionMode
+        let previousChoice = chosenMode
         permissionMode = mode
+        chosenMode = mode
         guard let session, isReady else { pendingMode = mode; return }
         Task { [weak self] in
             do {
@@ -404,7 +415,10 @@ final class Conversation: ObservableObject, Identifiable {
             } catch {
                 // Refused: the menu shows the mode still in effect, and why.
                 guard let self else { return }
-                if self.permissionMode == mode { self.permissionMode = previous }
+                if self.permissionMode == mode {
+                    self.permissionMode = previous
+                    self.chosenMode = previousChoice
+                }
                 self.append(.error, error.localizedDescription)
             }
         }
@@ -653,22 +667,4 @@ final class Conversation: ObservableObject, Identifiable {
         return AgentImage(mediaType: "image/png", base64: data.base64EncodedString())
     }
 
-    /// `permissions.defaultMode` as Claude Code resolves it: local, then
-    /// project, then user settings. For display until Claude Code says.
-    nonisolated static func configuredDefaultMode(cwd: String) -> String? {
-        let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]
-            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".claude")
-        let files = [
-            (cwd as NSString).appendingPathComponent(".claude/settings.local.json"),
-            (cwd as NSString).appendingPathComponent(".claude/settings.json"),
-            (configDir as NSString).appendingPathComponent("settings.json"),
-        ]
-        for f in files {
-            guard let data = FileManager.default.contents(atPath: f),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? JSONObject,
-                  let mode = (json["permissions"] as? JSONObject)?["defaultMode"] as? String else { continue }
-            return mode
-        }
-        return nil
-    }
 }

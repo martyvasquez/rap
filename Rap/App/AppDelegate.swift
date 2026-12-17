@@ -441,6 +441,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// or the one a dropdown panel belongs to.
     /// The window a sheet (Claude setup) goes on.
     var frontWindow: NSWindow? { current?.window }
+    /// The front window's project (Settings shows its own permission defaults).
+    var frontProject: Project? { current?.state.project }
 
     private var current: MainWindowController? {
         let key = NSApp.keyWindow
