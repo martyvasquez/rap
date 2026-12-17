@@ -7,6 +7,7 @@ final class WindowState: ObservableObject {
     @Published var switcherOpen = false
     @Published var switcherFilter = ""
     @Published var gitOpen = false
+    @Published var activityOpen = false
     /// Room for the window buttons, from the bar's leading edge.
     @Published var leadingInset: CGFloat = 88
 }
@@ -17,6 +18,7 @@ struct TitleBarActions {
     var closeTab: (Tab) -> Void
     var closeOtherTabs: (Tab) -> Void
     var toggleGit: () -> Void
+    var toggleActivity: () -> Void
 }
 
 /// The 44 px title bar (Mono.dc.html): the project pill, the tabs, a +.
@@ -34,6 +36,7 @@ struct TitleBar: View {
             } else {
                 Spacer(minLength: 0)
             }
+            ActivityBarButton(center: .shared, open: state.activityOpen, action: actions.toggleActivity)
             if let project = state.project {
                 GitBarButton(git: project.git, open: state.gitOpen, action: actions.toggleGit)
             }
@@ -154,7 +157,9 @@ struct TabButton: View {
                 RenameField(editing: $renaming, initial: name, font: Theme.control, commit: rename)
             } else if let custom = tab.customName {
                 HStack(spacing: 6) {
-                    if tab.terminal != nil {
+                    if tab.hasWorkingConversation {
+                        WorkingSpinner()
+                    } else if tab.terminal != nil {
                         PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
                     }
                     Text(custom).font(Theme.control)
@@ -216,14 +221,18 @@ struct TabButton: View {
         Group {
             switch tab.content {
             case .new:
-                Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
+                HStack(spacing: 6) {
+                    if tab.hasWorkingConversation { WorkingSpinner() }
+                    Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
+                }
             case .terminal(let session):
-                TerminalTabLabel(session: session, selected: selected, name: tab.activePane.terminalName)
+                TerminalTabLabel(session: session, selected: selected, name: tab.activePane.terminalName,
+                                 working: tab.hasWorkingConversation)
             case .conversation(let conversation):
-                ConversationTabLabel(conversation: conversation, selected: selected)
+                ConversationTabLabel(conversation: conversation, selected: selected, working: tab.hasWorkingConversation)
             case .diff(let path):
                 HStack(spacing: 6) {
-                    Text("±").font(Theme.codeControl)
+                    if tab.hasWorkingConversation { WorkingSpinner() } else { Text("±").font(Theme.codeControl) }
                     Text((path as NSString).lastPathComponent).font(Theme.codeControl)
                 }
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
@@ -275,17 +284,52 @@ private struct GitBarButton: View {
     }
 }
 
+/// The eye (as in Rex): opens the notifications dropdown. With the number
+/// of notifications beside it when there are any.
+private struct ActivityBarButton: View {
+    @ObservedObject var center: ActivityCenter
+    let open: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "eye").font(.system(size: 13)).foregroundStyle(center.count > 0 ? Theme.text : Theme.secondary)
+                if center.count > 0 {
+                    Text("\(center.count)").font(Theme.control.monospacedDigit()).foregroundStyle(Theme.text)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(minWidth: Theme.controlHeight)
+            .frame(height: Theme.controlHeight)
+            .background(open ? Theme.pillOpen : hovering ? Theme.hover : .clear,
+                        in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(center.count == 0 ? "Notifications (⌘J)" : "\(center.count) notification\(center.count == 1 ? "" : "s") (⌘J)")
+    }
+}
+
 /// A conversation tab: its name in SF Pro 13. Orange while Claude waits on
-/// you; brighter while it works (no dots on tabs, as in the design).
+/// you; brighter, with a spinner for its icon, while it works (or another
+/// of the tab's panes does).
 private struct ConversationTabLabel: View {
     @ObservedObject var conversation: Conversation
     let selected: Bool
+    var working = false
 
     var body: some View {
         // The sparkle (the app icon's star), as a terminal has `>_`.
         HStack(spacing: 6) {
-            SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
-                .frame(width: 11, height: 11)
+            if working && !conversation.needsInput {
+                WorkingSpinner()
+            } else {
+                SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
+                    .frame(width: 11, height: 11)
+            }
             Text(conversation.displayTitle)
                 .font(Theme.control)
                 .foregroundStyle(conversation.needsInput ? Theme.attention
@@ -300,11 +344,17 @@ struct TerminalTabLabel: View {
     let selected: Bool
     /// The pane's name given by hand, in place of what's running.
     var name: String? = nil
+    /// A conversation in another of the tab's panes is working.
+    var working = false
 
     var body: some View {
         HStack(spacing: 6) {
-            PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .frame(width: 12, height: 12)
+            if working {
+                WorkingSpinner()
+            } else {
+                PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: 12, height: 12)
+            }
             Text(name ?? "Terminal").font(Theme.control)
         }
         .foregroundStyle(selected ? Theme.text : Theme.secondary)
@@ -312,6 +362,23 @@ struct TerminalTabLabel: View {
     }
 
     static let shell = (PTYProcess.loginShell as NSString).lastPathComponent
+}
+
+/// Claude working: a small spinning arc, in place of a tab's or pane's icon.
+struct WorkingSpinner: View {
+    var size: CGFloat = 11
+
+    var body: some View {
+        // Driven by the clock, so the turning can't animate anything around it.
+        TimelineView(.animation) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+            Circle().trim(from: 0, to: 0.7)
+                .stroke(Theme.text, style: .init(lineWidth: 1.6, lineCap: .round))
+                .frame(width: size - 1.5, height: size - 1.5)
+                .rotationEffect(.degrees(turn * 360))
+                .frame(width: size, height: size)
+        }
+    }
 }
 
 /// The design's terminal glyph (16-unit viewBox).

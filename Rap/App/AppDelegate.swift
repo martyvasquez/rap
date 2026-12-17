@@ -24,15 +24,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
         installKeyMonitor()
+        ActivityCenter.shared.isFocused = { [weak self] pane in
+            self?.windows.contains { $0.focusedPaneID == pane } ?? false
+        }
         ClaudeSetup.checkAtLaunch()
         Updater.shared.start()
         #if DEBUG
-        // For screenshots without driving the UI: -RapDebugOpen switcher|git|diff
+        // For screenshots without driving the UI: -RapDebugOpen switcher|git|diff|activity
         switch UserDefaults.standard.string(forKey: "RapDebugOpen") {
         case "switcher":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
         case "git":
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.current?.openGit() }
+        case "activity":
+            // -RapDebugOpenDelay 30: after a prompt's reply has come.
+            let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.current?.openActivity() }
         case "diff":
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 guard let p = self.current?.state.project, let f = p.git.files.first else { return }
@@ -84,6 +91,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -RapDebugRenderActivity /path.png [-RapDebugOpenDelay 30]: the
+        // notifications dropdown drawn to an image.
+        if let path = UserDefaults.standard.string(forKey: "RapDebugRenderActivity") {
+            let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let view = ActivityPopover(center: .shared, open: { _ in }, forImage: true)
+                    .padding(6).frame(width: 340)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                    .environment(\.colorScheme, .dark)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: path))
+                }
+            }
+        }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
         // the front tab, half a second apart (right, down, terminal,
         // conversation, zoom, left, up, close).
@@ -114,7 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let delay = UserDefaults.standard.double(forKey: "RapDebugSnapshotDelay")
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
                 let window = self.current?.window
-                guard let view = (window?.attachedSheet ?? window)?.contentView,
+                // -RapDebugSnapshotFrame YES: with the title bar (the window's frame view).
+                let frame = UserDefaults.standard.bool(forKey: "RapDebugSnapshotFrame")
+                let content = (window?.attachedSheet ?? window)?.contentView
+                guard let view = frame ? content?.superview : content,
                       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
@@ -306,6 +334,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showSwitcher(_ sender: Any?) { current?.toggleSwitcher() }
     @objc func showGit(_ sender: Any?) { current?.toggleGit() }
+    @objc func showActivity(_ sender: Any?) { current?.toggleActivity() }
+
+    /// A notification clicked: its project (in the window showing it, else
+    /// this one), its tab, its pane. Looking at it clears it.
+    func go(to entry: ActivityCenter.Entry, from controller: MainWindowController?) {
+        guard entry.isLive, let project = entry.project, let tab = entry.tab, let pane = entry.pane else { return }
+        open(project, in: controller ?? current)
+        project.select(tab)
+        project.focus(pane, in: tab)
+        NSApp.activate()
+        ActivityCenter.shared.seen(pane.id)
+    }
 
     @objc func splitRight(_ sender: Any?) { current?.splitActivePane(.horizontal) }
     @objc func splitDown(_ sender: Any?) { current?.splitActivePane(.vertical) }

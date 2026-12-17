@@ -94,6 +94,12 @@ final class Conversation: ObservableObject, Identifiable {
 
     let activity = TurnActivity()
 
+    /// What the notifications dropdown hears about (Activity.swift): a turn
+    /// finished or failed, or Claude asked something. Not for a turn you
+    /// stopped, or the tab closing.
+    enum Alert: Equatable { case done, error, attention }
+    let alerts = PassthroughSubject<Alert, Never>()
+
     /// A fork not yet started: its first prompt starts it from here.
     @Published internal(set) var forkSource: ForkSource?
 
@@ -440,6 +446,7 @@ final class Conversation: ObservableObject, Identifiable {
             sendPendingName()
         } catch {
             launching = false
+            let hadPrompts = !pendingPrompts.isEmpty
             remoteControl = .off
             let stillRunning = session
             session = nil
@@ -450,6 +457,7 @@ final class Conversation: ObservableObject, Identifiable {
             turnStarted = nil
             phase = .idle
             append(.error, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            if hadPrompts { alerts.send(.error) }
         }
     }
 
@@ -480,6 +488,7 @@ final class Conversation: ObservableObject, Identifiable {
             read(m, live: true)
         case .permissionRequest(let r):
             requests.append(Request(permission: r))
+            alerts.send(.attention)
         case .permissionCancelled(let id):
             requests.removeAll { $0.id == id }
         case .exited(_, let error):
@@ -505,6 +514,8 @@ final class Conversation: ObservableObject, Identifiable {
             append(.error, "Claude Code can’t fork from before the conversation was compacted. Fork from a later reply.")
         } else if let error {
             append(.error, error)
+            // A turn that was running says so when it ends (endTurn).
+            if !wasWorking { alerts.send(.error) }
         } else if wasWorking {
             append(.error, "Claude Code stopped.")
         }
@@ -518,6 +529,8 @@ final class Conversation: ObservableObject, Identifiable {
 
     /// A turn ended (its result, an interrupt nobody answered, an exit).
     internal func endTurn(at date: Date, duration: Int?) {
+        let stoppedByUser = interrupted
+        let turnStart = (items.lastIndex { $0.startsTurn } ?? -1) + 1
         finishStreaming()
         markTurnEnd(at: date, duration: duration)
         turnRunning = false
@@ -526,7 +539,14 @@ final class Conversation: ObservableObject, Identifiable {
         interrupted = false
         requests.removeAll()
         phase = .idle
-        DispatchQueue.main.async { [weak self] in self?.sendPendingName() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.sendPendingName()
+            // Next turn of the run loop: an exit's error is in the transcript by then.
+            guard !stoppedByUser, !self.stopping, !self.turnRunning else { return }
+            let failed = self.items.dropFirst(turnStart).contains { $0.kind == .error }
+            self.alerts.send(failed ? .error : .done)
+        }
     }
 
     internal func markTurnEnd(at date: Date?, duration: Int?) {

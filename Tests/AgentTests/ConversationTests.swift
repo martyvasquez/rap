@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 
@@ -204,6 +205,63 @@ import Testing
         await settle()
         #expect(conversation.requests.isEmpty)
         #expect(transport.responses.count == 2)
+    }
+
+    // MARK: Notifications (Conversation.alerts)
+
+    private func recordAlerts() -> (AnyCancellable, () -> [Conversation.Alert]) {
+        let box = AlertBox()
+        let sub = conversation.alerts.sink { box.alerts.append($0) }
+        return (sub, { box.alerts })
+    }
+
+    @Test func aFinishedTurnIsDone() async throws {
+        let (sub, alerts) = recordAlerts()
+        conversation.post("hi")
+        await settle()
+        echo()
+        reply("Hello")
+        result()
+        await settle()
+        #expect(alerts() == [.done])
+        _ = sub
+    }
+
+    @Test func aTurnEndingInAnErrorIsAnError() async throws {
+        let (sub, alerts) = recordAlerts()
+        conversation.post("hi")
+        await settle()
+        echo()
+        result("error_during_execution", isError: true)
+        await settle()
+        #expect(alerts() == [.error])
+        _ = sub
+    }
+
+    @Test func aPermissionPromptNeedsAttention() async throws {
+        let (sub, alerts) = recordAlerts()
+        conversation.post("write it")
+        await settle()
+        transport.feed(["type": "control_request", "request_id": "r1",
+                        "request": ["subtype": "can_use_tool", "tool_name": "Write", "input": [:], "tool_use_id": "t1"]])
+        await settle()
+        #expect(alerts() == [.attention])
+        _ = sub
+    }
+
+    @Test func aTurnYouStoppedSaysNothing() async throws {
+        let (sub, alerts) = recordAlerts()
+        conversation.post("count to 300")
+        await settle()
+        echo()
+        reply("1 2 3")
+        await settle()
+        conversation.interrupt()
+        await settle()
+        result("error_during_execution", isError: true)
+        await settle()
+        #expect(alerts().isEmpty)
+        _ = sub
     }
 
     @Test func interruptEndsTheTurnQuietly() async throws {
@@ -457,3 +515,5 @@ final class Gate {
         #expect(FileLinks.resolve("Rap/x.swift:12:3", root: "/r") == "/r/Rap/x.swift")
     }
 }
+
+private final class AlertBox { var alerts: [Conversation.Alert] = [] }
