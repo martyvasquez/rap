@@ -172,6 +172,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -RapDebugResume <session id>: a tab resuming that Claude Code
+        // session; logs how long until its transcript has laid out.
+        if let id = UserDefaults.standard.string(forKey: "RapDebugResume") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let project = self.current?.state.project else { return }
+                let start = Date()
+                let tab = project.addTab()
+                project.openConversation(in: tab, sessionID: id, restoring: true)
+                NSLog("RapDebugResume history read in %.0f ms, %d items", Date().timeIntervalSince(start) * 1000,
+                      tab.conversation?.items.count ?? 0)
+                DispatchQueue.main.async {
+                    self.current?.window?.contentView?.layoutSubtreeIfNeeded()
+                    self.current?.window?.displayIfNeeded()
+                    NSLog("RapDebugResume shown in %.0f ms", Date().timeIntervalSince(start) * 1000)
+                }
+            }
+        }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
         // the front tab, half a second apart (right, down, terminal,
         // conversation, zoom, left, up, close).
@@ -200,7 +217,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // screen capture needed).
         if let path = UserDefaults.standard.string(forKey: "RapDebugSnapshot") {
             let delay = UserDefaults.standard.double(forKey: "RapDebugSnapshotDelay")
-            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
+            // -RapDebugSnapshotSeries 10: that many, a second apart (path-1.png, path-2.png…).
+            let series = max(1, UserDefaults.standard.integer(forKey: "RapDebugSnapshotSeries"))
+            for i in 0..<series {
+            let path = series == 1 ? path : (path as NSString).deletingPathExtension + "-\(i + 1).png"
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4) + Double(i)) {
                 // -RapDebugOpen settings: the Settings window.
                 let window = UserDefaults.standard.string(forKey: "RapDebugOpen") == "settings"
                     ? NSApp.windows.first { $0.title == "Settings" } : self.current?.window
@@ -211,6 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                NSLog("RapSnapshot %@", (path as NSString).lastPathComponent)
+            }
             }
         }
         // -RapDebugQuotes YES: quotes in the open conversation's composer,
@@ -253,7 +276,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let next = UserDefaults.standard.string(forKey: "RapDebugThenPrompt"), let c = tab.conversation {
                     func sendWhenIdle() {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                            if c.phase == .idle && c.items.count > 1 { c.post(next) } else { sendWhenIdle() }
+                            guard c.phase == .idle && c.items.count > 1 else { sendWhenIdle(); return }
+                            NSLog("RapDebugThenPrompt sent")
+                            // -RapDebugThenQuote YES: sent as a reply quoting the last answer, as by hand.
+                            if UserDefaults.standard.bool(forKey: "RapDebugThenQuote"), let reply = c.items.last(where: { $0.kind == .assistant }) {
+                                let lines = reply.text.split(separator: "\n").map(String.init)
+                                c.addQuotes([lines.first ?? reply.text], source: reply.id)
+                                c.quotes[0].note = "Why this one?"
+                                c.addQuotes([lines.last ?? reply.text], source: reply.id)
+                                c.draft = next
+                                c.submit()
+                            } else {
+                                c.post(next)
+                            }
                         }
                     }
                     sendWhenIdle()
