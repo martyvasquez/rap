@@ -215,7 +215,16 @@ final class ClaudeSetup: ObservableObject {
         model.check()
         Task {
             while model.checking { try? await Task.sleep(for: .milliseconds(100)) }
-            if !model.allSet { present(model) }
+            guard !model.allSet else { return }
+            // Rap needs one agent, not Claude Code in particular: quiet when
+            // another that's turned on is ready, or Claude Code is turned off.
+            let status = AgentStatus.shared
+            for _ in 0..<50 where Providers.all.contains(where: { status.state($0) == .checking }) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let others = Providers.all.filter { $0.id != "claude" && AgentStatus.isEnabled($0) && status.state($0).isReady }
+            if !AgentStatus.isEnabled(Providers.claude) || !others.isEmpty { return }
+            present(model)
         }
     }
 

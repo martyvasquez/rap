@@ -1,6 +1,9 @@
 # Codex in the conversation view: plan
 
-Written 2026-12-16, not started. The goal: choose any model from any agent
+Written 2026-12-16, not started. **See [`PROVIDERS.md`](PROVIDERS.md)
+(2026-12-17)** for the feature inventory every provider is checked against,
+the questions about mixing providers, and the shape for more of them; it
+proposes moving C5 (neutral events) first. The goal: choose any model from any agent
 in Rap's conversation view, starting with OpenAI's Codex. Antigravity comes
 later (see the end).
 
@@ -106,6 +109,58 @@ Against the installed Codex, show:
 Record the sessions as JSON lines for replay tests. Write down which
 launch arguments are needed (`codex app-server`, `--enable`/`--disable`)
 and the minimum version.
+
+**Result: PASS** on Codex 0.178.0, 2026-12-17, 20/20 checks
+(`gate/codex-gate.swift`, output in `gate/codex-results-0.178.0.txt`; the
+session recorded, scrubbed of paths and the user's setup, as
+`Tests/AgentTests/Fixtures/codex-gate-0.178.0.jsonl`). Notes for P3:
+- **Launch:** `codex app-server`, no flags. Handshake: `initialize` with
+  `clientInfo` (it shows in Codex's user agent: Rap's identity), then the
+  `initialized` notification. Messages are JSON-RPC without the
+  `jsonrpc` field, one per line.
+- **Approvals:** `approvalPolicy: "untrusted"` with `sandbox: "read-only"`
+  makes commands and file changes both ask
+  (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`);
+  answered `{"decision": "accept" | "decline"}` (also `acceptForSession`,
+  `cancel`, and an exec-policy amendment for commands). Declined, the turn
+  goes on and the model says so.
+- **Interrupt:** `turn/interrupt` (`threadId`, `turnId`); the turn
+  completes with status `interrupted`, and the thread carries on.
+- **Steer adds to the turn, it doesn't cut in:** the model finished counting
+  to 300, then answered the steer. So a prompt sent while working shows as
+  queued until the model takes it up. Codex also has its own queue
+  (`thread/queue/add` and friends), closer to Claude Code's; worth trying
+  in P3.
+- **Rate limits retry on their own:** a 429 arrives as an `error`
+  notification with `willRetry: true` ("Reconnecting... 1/5"). It's a
+  status line ("Retrying…"), not an error in the transcript.
+- **Full history is deprecated:** `thread/read` with `includeTurns`, and
+  the history `thread/resume` and `thread/fork` return, send a
+  `deprecationNotice`: page with `thread/turns/list` and
+  `thread/items/list` (and `excludeTurns: true`). Restoring a conversation
+  should page.
+- **Fork** with `lastTurnId` keeps only the turns up to it (checked: the
+  fork knew of one earlier message).
+- **Model and effort** on `turn/start` apply from that turn; each model
+  lists its `supportedReasoningEfforts`. 9 models on this account.
+- **Shutdown:** closing stdin is enough (exit 0); no orphans, no
+  app-server daemon left running.
+- Slow turns: an image turn took 44 s, mostly before the first token.
+
+**Found building P3 (2026-12-17):**
+- **`thread/settings/update` needs Codex's experimental API** (it answered
+  "requires experimentalApi capability"). Rap sends the mode (approval
+  policy and sandbox policy) and the model with every `turn/start`
+  instead, which applies from that turn on. Before this was found, a
+  refused change left Rap's menu saying Read only while Codex wrote files;
+  now a refused mode change keeps the real mode and says why, for any
+  provider.
+- Codex has a **plan mode** (`collaborationMode: plan`) and
+  `thread/prepareApprovedPlan`: inventory row 31 isn't ❌ after all. Not
+  built yet.
+- Command approvals offer `acceptWithExecpolicyAmendment` ("don't ask
+  again for this command"); Rap doesn't offer it yet, only accept, decline
+  and cancel. `decline` isn't always in Codex's list, but it's taken.
 
 ### C1. Codex as its own agent
 

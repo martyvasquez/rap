@@ -16,9 +16,9 @@ struct LiveClaudeTests {
         let session = ClaudeCodeSession(claude: claude, cwd: dir.path, resume: nil, environment: env)
         var messages: [JSONObject] = []
         var asked: [String] = []
+        session.onMessage = { messages.append($0) }
         session.onEvent = { e in
             switch e {
-            case .message(let m): messages.append(m)
             case .permissionRequest(let r):
                 asked.append(r.toolName)
                 session.respond(to: r, with: .allow())
@@ -42,7 +42,8 @@ struct LiveClaudeTests {
 
         let resumed = ClaudeCodeSession(claude: claude, cwd: dir.path, resume: sessionID, environment: env)
         var replies: [JSONObject] = []
-        resumed.onEvent = { if case .message(let m) = $0 { replies.append(m) } else if case .permissionRequest(let r) = $0 { resumed.respond(to: r, with: .deny(message: "No tools")) } }
+        resumed.onMessage = { replies.append($0) }
+        resumed.onEvent = { if case .permissionRequest(let r) = $0 { resumed.respond(to: r, with: .deny(message: "No tools")) } }
         _ = try await resumed.start()
         try await resumed.setModel("haiku")
         resumed.send(text: "Without tools: what word did you write into live.txt? One word.", images: [], uuid: UUID().uuidString.lowercased())

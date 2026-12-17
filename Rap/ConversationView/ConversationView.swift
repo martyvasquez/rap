@@ -36,7 +36,13 @@ struct ConversationView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if conversation.items.isEmpty { EmptyConversation(projectName: projectName) }
+                    if conversation.items.isEmpty {
+                        if conversation.historyLoading {
+                            Text("Loading the conversation…").foregroundStyle(Theme.faint).font(Theme.content).padding(.leading, 22)
+                        } else {
+                            EmptyConversation(projectName: projectName)
+                        }
+                    }
                     TranscriptView(conversation: conversation)
                 }
                 .textSelection(.enabled)
@@ -129,7 +135,7 @@ struct ConversationView: View {
         .background(Theme.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
-        .environment(\.forkAction, fork)
+        .environment(\.forkAction, conversation.provider.capabilities.canFork ? fork : nil)
         .environment(\.fileRoot, conversation.cwd)
         .environment(\.selectionGroup, ObjectIdentifier(conversation))
     }
@@ -180,6 +186,7 @@ private struct StatusLine: View {
                     Menu {
                         ForEach(conversation.backgroundTasks) { t in
                             Button("Stop “\(t.description)”") { conversation.stopTask(t.id) }
+                                .disabled(!conversation.provider.capabilities.contains(.stoppableTasks))
                         }
                     } label: {
                         Text("\(conversation.backgroundTasks.count) in background")
@@ -212,7 +219,7 @@ private struct StatusLine: View {
         }
 
         private var words: String {
-            if conversation.phase == .starting { return "Starting Claude Code…" }
+            if conversation.phase == .starting { return "Starting \(conversation.provider.productName)…" }
             if conversation.needsInput { return "Waiting for you" }
             if let s = conversation.status { return s }
             switch activity.step {
@@ -229,6 +236,88 @@ private struct StatusLine: View {
     }
 }
 
+/// How full the context window is: a small ring and the percentage, in
+/// the composer's row. Orange from 80%, when compaction is near.
+private struct ContextUsage: View {
+    let percent: Double
+
+    var body: some View {
+        let full = min(max(percent / 100, 0), 1)
+        let tint = percent >= 80 ? Theme.attention : Theme.secondary
+        HStack(spacing: 5) {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.12), lineWidth: 2)
+                Circle().trim(from: 0, to: full).stroke(tint, style: .init(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 11, height: 11)
+            Text("\(Int(percent.rounded()))%").font(Theme.small.monospacedDigit()).foregroundStyle(tint)
+        }
+        .help("Context used: \(Int(percent.rounded()))% of the model's window. Claude Code compacts the conversation when it's nearly full (/compact does it now).")
+    }
+}
+
+/// The `/` menu over the composer: the agent's commands matching what's
+/// typed, each with its arguments and what it does. ↑↓ move, Tab fills one
+/// in, ⏎ runs it (or fills it in when it takes arguments), Esc closes.
+private struct SlashMenu: View {
+    let commands: [AgentInfo.Command]
+    let highlighted: Int
+    /// The agent has started (its commands are known).
+    let started: Bool
+    /// The program's name, for the note before it starts.
+    let agent: String
+    let choose: (AgentInfo.Command) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if commands.isEmpty {
+                Text(started ? "No matching commands" : "Commands appear once \(agent) starts")
+                    .font(Theme.small).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, 10).frame(height: 28)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(Array(commands.enumerated()), id: \.offset) { i, c in
+                                row(c, lit: i == highlighted).id(i)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 8 * 30)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: highlighted) { _, i in proxy.scrollTo(i) }
+                }
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func row(_ c: AgentInfo.Command, lit: Bool) -> some View {
+        Button { choose(c) } label: {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("/" + c.name).font(Theme.content).foregroundStyle(lit ? Color.white : Theme.text)
+                    if !c.argumentHint.isEmpty {
+                        Text(c.argumentHint).font(Theme.contentSmall).foregroundStyle(lit ? .white.opacity(0.7) : Theme.faint)
+                            .frame(maxWidth: 280, alignment: .leading)
+                    }
+                }
+                .layoutPriority(1)
+                Text(c.detail).font(Theme.small).foregroundStyle(lit ? .white.opacity(0.8) : Theme.secondary)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1).truncationMode(.tail)
+            .padding(.horizontal, 10)
+            .frame(height: 29)
+            .background(lit ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// The composer: a blue ❯ before the field; under it the hints, the mode
 /// and model menus, attach, and send (or stop, while Claude works).
 struct Composer: View {
@@ -237,9 +326,17 @@ struct Composer: View {
     var docked = false
     @FocusState private var focused: Bool
     @State private var dropping = false
+    /// The slash menu's highlighted row, and the draft Esc closed it for.
+    @State private var slashIndex = 0
+    @State private var slashDismissed: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let matches = slashMatches {
+                SlashMenu(commands: matches, highlighted: min(slashIndex, max(matches.count - 1, 0)),
+                          started: conversation.isReady || !conversation.commands.isEmpty,
+                          agent: conversation.provider.productName) { complete($0) }
+            }
             if !conversation.quotes.isEmpty { ComposerQuotes(conversation: conversation) }
             if !conversation.attachments.isEmpty { attachments }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -253,6 +350,10 @@ struct Composer: View {
                     .onSubmit { conversation.submit() }
                     // ⇧⏎: a new line where the caret is, rather than send.
                     .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
+                            complete(m[min(slashIndex, m.count - 1)], run: true)
+                            return .handled
+                        }
                         guard press.modifiers.contains(.shift) else { return .ignored }
                         if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor {
                             editor.insertNewlineIgnoringFieldEditor(nil)
@@ -261,7 +362,18 @@ struct Composer: View {
                         }
                         return .handled
                     }
+                    .onKeyPress(.upArrow) {
+                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
+                        slashIndex = (min(slashIndex, m.count - 1) - 1 + m.count) % m.count
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
+                        slashIndex = (min(slashIndex, m.count - 1) + 1) % m.count
+                        return .handled
+                    }
                     .onKeyPress(.escape) {
+                        if slashMatches != nil { slashDismissed = conversation.draft; return .handled }
                         guard conversation.phase == .working else { return .ignored }
                         conversation.interrupt()
                         return .handled
@@ -269,6 +381,10 @@ struct Composer: View {
                     .onKeyPress(.tab, phases: .down) { press in
                         if press.modifiers.contains(.shift) {
                             conversation.cyclePermissionMode()
+                            return .handled
+                        }
+                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
+                            complete(m[min(slashIndex, m.count - 1)])
                             return .handled
                         }
                         // Tab takes the suggestion, the caret at its end.
@@ -283,16 +399,18 @@ struct Composer: View {
             }
             HStack(spacing: 4) {
                 // No key hints: the controls' tooltips name their keys.
+                if can(.contextUsage), let p = conversation.contextPercent { ContextUsage(percent: p) }
                 Spacer()
-                if conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
-                ModeMenu(conversation: conversation)
+                if can(.remoteControl), conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
+                if can(.modes) { ModeMenu(conversation: conversation) }
                 ModelMenu(conversation: conversation)
-                Button(action: attach) {
+                if can(.effort), let m = conversation.currentModel, !m.efforts.isEmpty { EffortMenu(conversation: conversation, model: m) }
+                if can(.images) { Button(action: attach) {
                     Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(Theme.secondary)
                         .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(HoverFill())
-                .help("Attach Images (or paste one with ⌘V)")
+                .help("Attach Images (or paste one with ⌘V)") }
                 sendButton
             }
             .font(.system(size: 11, design: .monospaced))
@@ -303,13 +421,42 @@ struct Composer: View {
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
         .onAppear { focused = true }
         .onChange(of: conversation.composerFocus) { focused = true }
+        .onChange(of: conversation.draft) { slashIndex = 0 }
+    }
+
+    // MARK: Slash commands
+
+    /// While the draft is a `/` and the start of a command's name (no space
+    /// yet): the commands it matches, names starting with it first. Nil
+    /// when the menu isn't showing.
+    private var slashMatches: [AgentInfo.Command]? {
+        let d = conversation.draft
+        guard can(.slashCommands), d.hasPrefix("/"), !d.contains(where: \.isWhitespace), d != slashDismissed else { return nil }
+        let q = d.dropFirst().lowercased()
+        let all = conversation.commands
+        let starts = all.filter { $0.name.lowercased().hasPrefix(q) }
+        let contains = q.isEmpty ? [] : all.filter { !$0.name.lowercased().hasPrefix(q) && $0.name.lowercased().contains(q) }
+        return starts + contains
+    }
+
+    /// Fills in a command. With ⏎, one that takes no arguments is sent.
+    private func complete(_ c: AgentInfo.Command, run: Bool = false) {
+        if run && c.argumentHint.isEmpty {
+            conversation.draft = "/" + c.name
+            conversation.submit()
+            return
+        }
+        conversation.draft = "/" + c.name + " "
+        DispatchQueue.main.async {
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
+        }
     }
 
     /// Claude Code's guess at the next prompt, while the composer is empty
     /// and Claude is idle (not with quotes waiting to go).
     private var suggestion: String? {
-        guard conversation.draft.isEmpty, conversation.phase == .idle, conversation.requests.isEmpty,
-              conversation.quotes.isEmpty else { return nil }
+        guard can(.promptSuggestions), conversation.draft.isEmpty, conversation.phase == .idle,
+              conversation.requests.isEmpty, conversation.quotes.isEmpty else { return nil }
         return conversation.suggestion
     }
 
@@ -319,8 +466,11 @@ struct Composer: View {
             let hint = Text("   ⇥ tab").foregroundStyle(Theme.faint.opacity(0.6))
             return Text("\(Text(suggestion).foregroundStyle(Theme.faint))\(hint)")
         }
-        return Text("Ask Claude to make changes, or type / for commands").foregroundStyle(Theme.faint)
+        let commands = can(.slashCommands) ? ", or type / for commands" : ""
+        return Text("Ask \(conversation.provider.agentName) to make changes\(commands)").foregroundStyle(Theme.faint)
     }
+
+    private func can(_ c: AgentCapabilities) -> Bool { conversation.provider.capabilities.contains(c) }
 
     private var canSend: Bool {
         !conversation.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -390,59 +540,27 @@ struct Composer: View {
 private struct ModeMenu: View {
     @ObservedObject var conversation: Conversation
 
-    static func label(_ mode: String) -> String {
-        switch mode {
-        case "acceptEdits": "Accept edits"
-        case "plan": "Plan mode"
-        case "auto": "Auto mode"
-        case "bypassPermissions": "Bypass permissions"
-        case "dontAsk": "Don’t ask"
-        default: "Ask before edits"
-        }
-    }
-
-    static func detail(_ mode: String) -> String {
-        switch mode {
-        case "acceptEdits": "Edits files without asking"
-        case "plan": "Plans first; changes nothing"
-        case "auto": "Runs what’s safe, asks for the rest"
-        case "bypassPermissions": "Never asks. Use with care"
-        case "dontAsk": "Denies what isn’t already allowed"
-        default: "Asks before each edit and command"
-        }
-    }
-
-    static func color(_ mode: String) -> Color {
-        switch mode {
-        case "acceptEdits": Color(hex: 0xA596F2)
-        case "plan": Color(hex: 0x78B8B4)
-        case "auto": Theme.accent
-        case "bypassPermissions": Theme.error
-        default: Theme.secondary
-        }
-    }
+    /// The provider's colour for a mode.
+    static func color(_ mode: AgentMode) -> Color { mode.color.map { Color(hex: $0) } ?? Theme.secondary }
 
     var body: some View {
+        let current = conversation.mode(conversation.permissionMode)
         ChoiceMenuButton(title: "Permission mode", hint: "⇧⇥", width: 290) {
-            modes.map { mode in
-                MenuChoice(id: mode, title: Self.label(mode), detail: Self.detail(mode),
-                           checked: mode == conversation.permissionMode, dot: Self.color(mode)) {
-                    conversation.setPermissionMode(mode)
+            conversation.menuModes.map { mode in
+                MenuChoice(id: mode.id, title: mode.name, detail: mode.detail,
+                           checked: mode.id == conversation.permissionMode, dot: Self.color(mode)) {
+                    conversation.setPermissionMode(mode.id)
                 }
             }
         } label: {
-            Text(Self.label(conversation.permissionMode)).font(.system(size: 12))
-                .foregroundStyle(Self.color(conversation.permissionMode))
+            Text(current.name).font(.system(size: 12))
+                .foregroundStyle(Self.color(current))
                 .padding(.horizontal, 8)
                 .frame(height: 28)
                 .contentShape(Rectangle())
         }
         .fixedSize()
         .help("Permission mode (⇧⇥)")
-    }
-
-    private var modes: [String] {
-        ["default", "acceptEdits", "plan"] + (conversation.autoModeAvailable ? ["auto"] : []) + ["bypassPermissions"]
     }
 }
 
@@ -518,10 +636,12 @@ private struct ModelMenu: View {
 
     var body: some View {
         ChoiceMenuButton(title: "Model", width: 300) {
-            if conversation.models.isEmpty { return [MenuChoice(id: "starting", title: "Starting Claude Code…", enabled: false)] }
+            if conversation.models.isEmpty {
+                return [MenuChoice(id: "starting", title: "Starting \(conversation.provider.productName)…", enabled: false)]
+            }
             return conversation.models.map { m in
                 MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
-                           checked: m.value == conversation.model || m.value == conversation.pickedModel) {
+                           checked: m.value == conversation.currentModel?.value) {
                     conversation.setModel(m.value)
                 }
             }
@@ -538,6 +658,44 @@ private struct ModelMenu: View {
         }
         .fixedSize()
         .help("Model")
+    }
+}
+
+/// Reasoning effort (Codex's), beside the model: the levels the model takes,
+/// its default marked. Applies from the next turn.
+private struct EffortMenu: View {
+    @ObservedObject var conversation: Conversation
+    let model: AgentInfo.Model
+
+    static func label(_ e: String) -> String {
+        switch e {
+        case "xhigh": "Extra high"
+        default: e.prefix(1).uppercased() + e.dropFirst()
+        }
+    }
+
+    var body: some View {
+        let current = conversation.effectiveEffort
+        ChoiceMenuButton(title: "Reasoning effort", width: 240) {
+            model.efforts.map { e in
+                MenuChoice(id: e, title: Self.label(e), detail: e == model.defaultEffort ? "\(model.name)’s default" : nil,
+                           checked: e == current) {
+                    conversation.setEffort(e == model.defaultEffort ? nil : e)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 11))
+                Text(current.map(Self.label) ?? "Effort")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .fixedSize()
+        .help("Reasoning effort (from the next turn)")
     }
 }
 

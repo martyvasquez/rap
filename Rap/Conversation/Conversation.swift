@@ -35,6 +35,8 @@ final class Conversation: ObservableObject, Identifiable {
 
     let id: UUID
     let cwd: String
+    /// The agent it runs on (docs/PROVIDERS.md); one per conversation.
+    let provider: Provider
 
     @Published internal(set) var items: [ConversationItem] = []
     @Published internal(set) var phase: Phase = .idle
@@ -45,9 +47,10 @@ final class Conversation: ObservableObject, Identifiable {
     @Published internal(set) var models: [AgentInfo.Model] = []
     @Published internal(set) var commands: [AgentInfo.Command] = []
     @Published internal(set) var permissionMode = "default"
-    /// Auto mode is offered once it's known to work (the user's default, or
-    /// Claude Code switched to it), as the CLI does.
-    @Published internal(set) var autoModeAvailable = false
+    /// Modes offered only once the session shows they work (Claude's auto:
+    /// the user's default, or Claude Code switched to it), as the CLI does.
+    @Published internal(set) var offeredModes: Set<String> = []
+    var autoModeAvailable: Bool { offeredModes.contains("auto") }
     /// A transient status line ("Compacting conversation…", "Retrying…").
     @Published internal(set) var status: String?
     /// Claude Code's name for the session (/rename, or its own).
@@ -56,6 +59,8 @@ final class Conversation: ObservableObject, Identifiable {
     /// How full the context window is, 0–100.
     @Published internal(set) var contextPercent: Double?
     @Published internal(set) var turnStarted: Date?
+    /// The history is being read from the agent (a restored Codex conversation).
+    @Published internal(set) var historyLoading = false
     /// Claude Code's guess at the next prompt (its prompt suggestions), shown
     /// in the empty composer in place of the placeholder; Tab takes it.
     @Published internal(set) var suggestion: String?
@@ -105,6 +110,10 @@ final class Conversation: ObservableObject, Identifiable {
 
     /// The model chosen in this tab's menu; survives restarts and relaunch.
     internal(set) var pickedModel: String?
+    /// The reasoning effort chosen in this tab (nil: the model's default); saved with it.
+    @Published internal(set) var effort: String?
+    /// The effort the agent says is in effect (Claude Code's comes from its settings).
+    @Published internal(set) var agentEffort: String?
 
     private let makeSession: SessionFactory
     internal var session: AgentSession?
@@ -115,14 +124,10 @@ final class Conversation: ObservableObject, Identifiable {
     private var pendingMode: String?
     private var stopping = false
 
-    /// A name waiting to be sent to Claude Code (/rename) when it's idle.
+    /// A name waiting to be sent to the agent when it's idle.
     internal var pendingName: String?
-    /// /rename commands sent by Rap: their echo and output aren't shown.
-    internal var silentCommands = 0
 
-    // Turn bookkeeping (see MessageReader.swift)
-    /// Prompts sent from here, until Claude Code echoes them.
-    internal var sentPrompts: Set<String> = []
+    // Turn bookkeeping (see ConversationUpdates.swift)
     /// Prompts Claude Code hasn't taken up yet (it queues them while busy).
     internal var waitingPrompts: Set<String> = []
     internal var queuedItems: [String: ConversationItem] = [:]
@@ -130,26 +135,30 @@ final class Conversation: ObservableObject, Identifiable {
     internal var turnPrompt: String?
     internal var interrupted = false
     internal var resultCount = 0
-    internal var streaming: [Int: ConversationItem] = [:]
-    internal var streamingMessageID: String?
+    /// Blocks streaming in, by the adapter's block id.
+    internal var streaming: [String: ConversationItem] = [:]
     internal var tools: [String: ConversationItem] = [:]
     internal var informational: [String: ConversationItem] = [:]
 
-    init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, title: String? = nil,
-         forkSource: ForkSource? = nil, makeSession: @escaping SessionFactory = Conversation.claudeCode) {
+    init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, effort: String? = nil, title: String? = nil,
+         forkSource: ForkSource? = nil, provider: Provider = Providers.claude, makeSession: SessionFactory? = nil) {
         self.id = id
         self.cwd = cwd
+        self.provider = provider
         self.sessionID = sessionID
         self.pickedModel = pickedModel
+        self.effort = effort
         self.title = title
-        self.makeSession = makeSession
-        models = ModelCatalog.models
+        self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
+        models = ModelCatalog.models(provider.id)
         // Until Claude Code says, the mode it will start in, from the settings files.
         if let mode = Self.configuredDefaultMode(cwd: cwd) {
             permissionMode = mode
-            if mode == "auto" { autoModeAvailable = true }
+            noteOffered(mode)
         }
-        if let sessionID {
+        if provider is UnknownProvider {
+            append(.notice, "This conversation is with “\(provider.id)”, which this version of Rap doesn’t know. Update Rap to see and continue it.")
+        } else if let sessionID {
             loadHistory(sessionID)
         } else if let forkSource {
             self.forkSource = forkSource
@@ -158,11 +167,18 @@ final class Conversation: ObservableObject, Identifiable {
         }
     }
 
-    /// Claude Code, as installed.
-    static let claudeCode: SessionFactory = { cwd, launch in
-        let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
-        guard let claude = env.claude else { throw AgentError.notInstalled }
-        return ClaudeCodeSession(claude: claude, cwd: cwd, launch: launch, environment: env.variables)
+    /// The permission modes in the menu: the provider's, less those not offered yet.
+    var menuModes: [AgentMode] {
+        provider.modes.filter { !$0.whenOffered || offeredModes.contains($0.id) }
+    }
+
+    /// A mode as the menu names it (an unknown one by its id).
+    func mode(_ id: String) -> AgentMode {
+        provider.modes.first { $0.id == id } ?? AgentMode(id: id, name: id, detail: "")
+    }
+
+    private func noteOffered(_ mode: String) {
+        if provider.modes.contains(where: { $0.id == mode && $0.whenOffered }) { offeredModes.insert(mode) }
     }
 
     /// How the agent starts: resumed, or (a fork not started yet) forked.
@@ -213,10 +229,11 @@ final class Conversation: ObservableObject, Identifiable {
         post(text, images: images)
     }
 
-    /// Names the conversation, and its Claude Code session (as /rename does),
-    /// now if Claude is idle, else as soon as it is.
+    /// Names the conversation, and its agent's session if it keeps names
+    /// (Claude Code's /rename), now if it's idle, else as soon as it is.
     func rename(_ name: String) {
         title = name
+        guard provider.capabilities.contains(.rename) else { return }
         pendingName = name
         sendPendingName()
     }
@@ -224,10 +241,7 @@ final class Conversation: ObservableObject, Identifiable {
     internal func sendPendingName() {
         guard let name = pendingName, let session, isReady, phase == .idle, !turnRunning, requests.isEmpty else { return }
         pendingName = nil
-        let uuid = UUID().uuidString.lowercased()
-        sentPrompts.insert(uuid)
-        silentCommands += 1
-        session.send(text: "/rename \(name)", images: [], uuid: uuid)
+        session.rename(name)
     }
 
     /// Puts the keyboard back in the message (after a comment).
@@ -239,7 +253,6 @@ final class Conversation: ObservableObject, Identifiable {
         item.images = images
         items.append(item)
         let uuid = UUID().uuidString.lowercased()
-        sentPrompts.insert(uuid)
         if turnRunning {
             // Claude is busy: Claude Code queues it.
             item.queued = true
@@ -300,7 +313,6 @@ final class Conversation: ObservableObject, Identifiable {
         let withdrawn = pendingPrompts
         pendingPrompts = []
         for p in withdrawn {
-            sentPrompts.remove(p.uuid)
             waitingPrompts.remove(p.uuid)
         }
         items.removeAll { item in withdrawn.contains { $0.item === item } }
@@ -316,12 +328,52 @@ final class Conversation: ObservableObject, Identifiable {
     func respond(to request: Request, _ decision: PermissionDecision) {
         requests.removeAll { $0.id == request.id }
         if case .deny(_, true) = decision { interrupted = true }
+        if case .choice(let id) = decision,
+           request.permission.choices.first(where: { $0.id == id })?.kind == .rejectAndStop { interrupted = true }
         session?.respond(to: request.permission, with: decision)
+    }
+
+    /// The model in use, as listed (the provider's default before one is known).
+    var currentModel: AgentInfo.Model? {
+        let id = model ?? pickedModel
+        guard let id else { return models.first(where: \.isDefault) }
+        return models.first { $0.value == id } ?? models.first { $0.resolved == id }
+    }
+
+    /// The effort in force: the chosen one, else what the agent reports,
+    /// else the model's default.
+    var effectiveEffort: String? { effort ?? agentEffort ?? currentModel?.defaultEffort }
+
+    /// For the turns that follow. Never shows a level the agent didn't take:
+    /// what it reports back wins, with a note when that differs.
+    func setEffort(_ value: String?) {
+        let previous = effort
+        effort = value
+        guard let session, isReady else { return }  // applied when it starts
+        Task { [weak self] in
+            do {
+                let now = try await session.setEffort(value)
+                self?.effortTook(value, now)
+            } catch {
+                guard let self else { return }
+                self.effort = previous
+                self.append(.error, "Couldn’t change the reasoning effort: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func effortTook(_ asked: String?, _ now: String?) {
+        if let now { agentEffort = now }
+        guard let asked, let now, now != asked else { return }
+        effort = now
+        append(.error, "\(provider.productName) didn’t take the “\(asked)” effort; it’s using “\(now)”.")
     }
 
     func setModel(_ value: String) {
         model = value
         pickedModel = value
+        // Another model may not take the effort chosen for this one.
+        if let e = effort, let m = currentModel, !m.efforts.isEmpty, !m.efforts.contains(e) { setEffort(nil) }
         guard let session, isReady else { return }  // applied when it starts
         Task { [weak self] in
             do { try await session.setModel(value) } catch { self?.append(.error, error.localizedDescription) }
@@ -348,12 +400,12 @@ final class Conversation: ObservableObject, Identifiable {
 
     internal func noteModeChange(_ mode: String) {
         permissionMode = mode
-        if mode == "auto" { autoModeAvailable = true }
+        noteOffered(mode)
     }
 
     /// Like Shift-Tab in the CLI.
     func cyclePermissionMode() {
-        let modes = ["default", "acceptEdits", "plan"] + (autoModeAvailable ? ["auto"] : [])
+        let modes = menuModes.filter(\.cycles).map(\.id)
         let i = modes.firstIndex(of: permissionMode) ?? -1
         setPermissionMode(modes[(i + 1) % modes.count])
     }
@@ -416,18 +468,34 @@ final class Conversation: ObservableObject, Identifiable {
             self.session = session
             let info = try await session.start()
             if !info.models.isEmpty { models = info.models }
-            ModelCatalog.remember(info.models)
+            ModelCatalog.remember(info.models, for: provider.id)
             commands = info.commands
             if let mode = info.permissionMode { noteModeChange(mode) }
             if let picked = pickedModel {
                 try? await session.setModel(picked)
                 model = picked
             }
+            agentEffort = info.effort
+            if provider.capabilities.contains(.effort) {
+                // The chosen effort, or (none chosen) what's in effect, read
+                // without holding up the start.
+                let chosen = effort
+                Task { [weak self] in
+                    guard let now = try? await session.setEffort(chosen) else { return }
+                    self?.effortTook(chosen, now)
+                }
+            }
             if let mode = pendingMode {
                 pendingMode = nil
                 if mode != permissionMode || info.permissionMode == nil {
-                    permissionMode = mode
-                    _ = try? await session.setPermissionMode(mode)
+                    // Never show a mode the agent isn't in: if it refuses,
+                    // the menu keeps the real one and says why.
+                    do {
+                        let effective = try await session.setPermissionMode(mode)
+                        noteModeChange(effective ?? mode)
+                    } catch {
+                        append(.error, "Couldn’t switch to \(self.mode(mode).name): \(error.localizedDescription)")
+                    }
                 }
             }
             launching = false
@@ -451,7 +519,7 @@ final class Conversation: ObservableObject, Identifiable {
             let stillRunning = session
             session = nil
             if let stillRunning { await stillRunning.stop() }
-            for p in pendingPrompts { sentPrompts.remove(p.uuid); waitingPrompts.remove(p.uuid) }
+            for p in pendingPrompts { waitingPrompts.remove(p.uuid) }
             pendingPrompts = []
             turnRunning = false
             turnStarted = nil
@@ -475,8 +543,7 @@ final class Conversation: ObservableObject, Identifiable {
     func refreshContextUsage() {
         guard let session, isReady else { return }
         Task { [weak self] in
-            guard let usage = try? await session.contextUsage() else { return }
-            let p = usage["percentage"] as? Double ?? (usage["percentage"] as? Int).map(Double.init)
+            guard let p = try? await session.contextPercent() else { return }
             self?.contextPercent = p
         }
     }
@@ -484,8 +551,8 @@ final class Conversation: ObservableObject, Identifiable {
     /// Everything the agent reports.
     func handle(_ event: AgentEvent) {
         switch event {
-        case .message(let m):
-            read(m, live: true)
+        case .update(let u):
+            apply(u, live: true)
         case .permissionRequest(let r):
             requests.append(Request(permission: r))
             alerts.send(.attention)

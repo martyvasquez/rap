@@ -96,9 +96,15 @@ nonisolated enum ClaudeEnvironment {
 
     /// The first `claude` on PATH, then in the usual install places.
     static func findClaude(in env: [String: String]) -> String? {
+        find("claude", in: env, also: ["\(NSHomeDirectory())/.claude/local"])
+    }
+
+    /// The first `name` on PATH, then in the usual install places (an app
+    /// started from the Dock has no shell PATH).
+    static func find(_ name: String, in env: [String: String], also extra: [String] = []) -> String? {
         let fm = FileManager.default
         var dirs = (env["PATH"] ?? "").split(separator: ":").map(String.init)
-        dirs += ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
-        return dirs.map { ($0 as NSString).appendingPathComponent("claude") }.first { fm.isExecutableFile(atPath: $0) }
+        dirs += ["\(NSHomeDirectory())/.local/bin"] + extra + ["/opt/homebrew/bin", "/usr/local/bin"]
+        return dirs.map { ($0 as NSString).appendingPathComponent(name) }.first { fm.isExecutableFile(atPath: $0) }
     }
 }

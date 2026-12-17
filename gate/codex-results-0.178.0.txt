@@ -1,0 +1,45 @@
+    155ms  codex: ~/.local/bin/codex (codex-cli 0.178.0)
+    169ms  project: /tmp/codex-gate
+    198ms  — handshake
+    553ms  PASS  initialize  (355 ms, rap-gate/0.178.0 (Mac OS 27.0.1; arm64) unknown (rap-gate; 0.1))
+   1572ms  PASS  account/read: signed in  (account type chatgpt, requiresOpenaiAuth 1)
+   1576ms  PASS  model/list  (9 models; using gpt-5.6-luna, efforts ["low", "medium", "high", "xhigh", "max"])
+   1576ms  — thread
+   1757ms  PASS  thread/start  (thread 01a28528-7bb0-74d1-99d8-afa19c0c0173)
+   1757ms  — prompt, streamed reply
+   3615ms  PASS  turn/start, streamed reply  (status completed, 2 deltas, reply "HELLO")
+   3615ms  — command approval: accept
+   8580ms        item/commandExecution/requestApproval → accept  /bin/zsh -lc 'touch allowed.txt'
+   9918ms  PASS  command approval, accepted  (asked ["item/commandExecution/requestApproval"], file written)
+   9918ms  — command approval: decline
+  13354ms        item/commandExecution/requestApproval → decline  /bin/zsh -lc 'touch declined.txt'
+  14442ms  PASS  command approval, declined  (asked ["item/commandExecution/requestApproval"], file not written, reply "DENIED")
+  14442ms  — file change approval: accept
+  18017ms        item/fileChange/requestApproval → accept  
+  19182ms  PASS  file change approval, accepted  (asked ["item/fileChange/requestApproval"], items ["agentMessage", "fileChange", "reasoning", "userMessage"], file written)
+  19183ms  — file change approval: decline
+  22090ms        item/fileChange/requestApproval → decline  
+  23661ms  PASS  file change approval, declined  (asked ["item/fileChange/requestApproval"], file not written)
+  23661ms  — interrupt
+  64710ms  PASS  turn/interrupt  (status interrupted after 9 deltas)
+  66697ms  PASS  thread continues after interrupt  (reply "AFTER")
+  66697ms  — steer
+  81129ms  PASS  turn/steer  (accepted true, status completed, ends "7\n298\n299\n300STEERED")
+  81129ms  — model and effort on turn/start
+  82744ms  PASS  model and effort change  (model gpt-6.3-astra, effort low, status completed)
+  83950ms  — image
+ 127506ms  PASS  image prompt (localImage)  (reply "Blue")
+ 127506ms  — read and fork
+ 127516ms  PASS  thread/read  (11 turns)
+ 129961ms  PASS  thread/fork at the end of the first turn  (fork 01a2852a-67a2-7b00-b749-966c7a0cbdf2, reply "1" (expected 1))
+ 129961ms  — shutdown
+ 130104ms  PASS  clean shutdown  (stdin closed, status 0)
+ 130104ms  PASS  no orphaned processes  (1 descendant(s))
+ 130141ms  PASS  no app-server daemon left running
+ 130141ms  — resume in a new process
+ 132699ms  PASS  thread/resume by id  (reply "toasted")
+ 132724ms  notifications seen: account/rateLimits/updated, account/updated, deprecationNotice, error, item/agentMessage/delta, item/completed, item/started, mcpServer/startupStatus/updated, remoteControl/status/changed, serverRequest/resolved, skills/changed, thread/started, thread/status/changed, thread/tokenUsage/updated, turn/completed, turn/diff/updated, turn/started
+
+20/20 checks passed (codex-cli 0.178.0)
+
+GATE: PASS

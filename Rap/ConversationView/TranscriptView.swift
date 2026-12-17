@@ -35,7 +35,13 @@ struct TranscriptView: View {
     }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 18) {
+        // Not lazy: a LazyVStack estimates the heights of rows it hasn't
+        // built, and on sending a prompt its estimate jumped (by about the
+        // previous long reply's height) while the view followed the end, so
+        // the transcript showed blank until the reply came (2026-12-17).
+        // Laying out every row costs little: the history read is capped
+        // (this session's last 1,500 entries, 228 items, drew in 350 ms).
+        VStack(alignment: .leading, spacing: 18) {
             ForEach(Self.rows(conversation.items)) { row in
                 switch row {
                 case .item(let item): ItemView(item: item, conversation: conversation)

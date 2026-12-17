@@ -1,21 +1,28 @@
 import Foundation
 
-/// Reading a saved session, so a resumed conversation shows its history.
-/// Claude Code keeps it in `~/.claude/projects/<project>/<session>.jsonl`;
-/// entries have the same shape as its stream messages. Kept in one place,
-/// since Claude Code may move to another store (PLAN.md ▸ Open questions).
-extension Conversation {
+/// A saved session's history, as updates (each entry's, with its time), and
+/// its saved name. A provider reads its own store (`Provider.history`).
+struct AgentHistory {
+    var title: String?
+    var entries: [(updates: [AgentUpdate], date: Date?)] = []
+}
+
+/// Reading a saved Claude Code session, so a resumed conversation shows its
+/// history. Claude Code keeps it in `~/.claude/projects/<project>/<session>.jsonl`;
+/// entries have the same shape as its stream messages, so the same
+/// translator reads them. Kept in one place, since Claude Code may move to
+/// another store (PLAN.md ▸ Open questions).
+enum ClaudeHistory {
     /// `upTo`: stop after this entry (a fork's history, cut where it forks).
-    func loadHistory(_ id: String, upTo: String? = nil, takeTitle: Bool = true) {
-        guard let url = Self.transcriptURL(for: id), let data = try? Data(contentsOf: url) else { return }
+    static func read(_ id: String, upTo: String? = nil) -> AgentHistory? {
+        guard let url = transcriptURL(for: id), let data = try? Data(contentsOf: url) else { return nil }
         var lines = Self.lines(data)
         if let upTo, let cut = lines.firstIndex(where: { $0.range(of: Data("\"uuid\":\"\(upTo)\"".utf8)) != nil }) {
             lines = Array(lines[...cut])
         }
         // The newest custom title (/rename), else Claude Code's own.
-        if title == nil, takeTitle {
-            title = Self.savedTitle(lines)
-        }
+        var history = AgentHistory(title: savedTitle(lines))
+        let translator = ClaudeTranslator(live: false)
         // Only the tail: long sessions take a while to lay out.
         for line in lines.suffix(1500) {
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { continue }
@@ -24,23 +31,20 @@ extension Conversation {
             // Renames (/rename) name the tab; they aren't part of the conversation.
             if line.range(of: Data("<command-name>/rename</command-name>".utf8)) != nil
                 || line.range(of: Data("Session renamed to:".utf8)) != nil { continue }
+            let date = (entry["timestamp"] as? String).flatMap { isoDate.date(from: $0) }
             switch entry["type"] as? String {
             case "user", "assistant":
-                let before = items.count
-                read(entry, live: false)
-                if items.count > before, let ts = entry["timestamp"] as? String, let date = Self.isoDate.date(from: ts) {
-                    for item in items[before...] { item.date = date }
-                }
+                history.entries.append((translator.translate(entry), date))
             case "system":
                 switch entry["subtype"] as? String {
                 case "compact_boundary":
-                    append(.notice, "Conversation compacted")
+                    history.entries.append(([.notice("Conversation compacted")], date))
                 case "local_command":
                     // A slash command's output, as the CLI shows it.
                     let text = (entry["content"] as? String ?? "")
                         .replacingOccurrences(of: #"</?local-command-std(out|err)>"#, with: "", options: .regularExpression)
                         .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !text.isEmpty { items.append(ConversationItem(kind: .assistant, text: text)) }
+                    if !text.isEmpty { history.entries.append(([.reply(text: text, block: nil, entry: nil)], date)) }
                 default:
                     break
                 }
@@ -48,18 +52,7 @@ extension Conversation {
                 break
             }
         }
-        // Anything left unfinished (a tool call cut off by quitting).
-        for item in items where !item.finalized { item.finalized = true }
-        // Each turn's last reply gets its time.
-        var start = 0
-        for (i, item) in items.enumerated() where item.startsTurn {
-            if i > start { markTurnEnd(in: items[start..<i], at: nil, duration: nil) }
-            start = i + 1
-        }
-        if start < items.count { markTurnEnd(in: items[start...], at: nil, duration: nil) }
-        // Live state from the replay doesn't carry over.
-        tools.removeAll()
-        streaming.removeAll()
+        return history
     }
 
     nonisolated static func transcriptURL(for id: String) -> URL? {

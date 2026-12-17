@@ -12,8 +12,12 @@ import Foundation
 /// `initialize` response; host-only frames dropped; the shutdown order.
 final class ClaudeCodeSession: AgentSession {
     var onEvent: ((AgentEvent) -> Void)?
+    /// Every stream message as Claude Code wrote it (for tests and recording).
+    var onMessage: ((JSONObject) -> Void)?
+    /// Claude Code's messages as Rap's updates.
+    private let translator = ClaudeTranslator(live: true)
 
-    private let transport: AgentTransport
+    let transport: AgentTransport
     private var nextRequest = 0
     private var waiting: [String: CheckedContinuation<JSONBox, Error>] = [:]
     /// can_use_tool requests not answered yet, by request id.
@@ -105,7 +109,9 @@ final class ClaudeCodeSession: AgentSession {
             version: r["claude_code_version"] as? String,
             models: (r["models"] as? [JSONObject] ?? []).compactMap { m in
                 guard let value = m["value"] as? String else { return nil }
-                return .init(value: value, name: m["displayName"] as? String ?? value, detail: m["description"] as? String ?? "")
+                return .init(value: value, name: m["displayName"] as? String ?? value, detail: m["description"] as? String ?? "",
+                             efforts: m["supportsEffort"] as? Bool == false ? [] : m["supportedEffortLevels"] as? [String] ?? [],
+                             isDefault: value == "default", resolved: m["resolvedModel"] as? String)
             },
             commands: (r["commands"] as? [JSONObject] ?? []).compactMap { c in
                 guard let name = c["name"] as? String else { return nil }
@@ -122,8 +128,17 @@ final class ClaudeCodeSession: AgentSession {
         }
         if !text.isEmpty { content.append(["type": "text", "text": text]) }
         let body: Any = content.count == 1 && images.isEmpty ? text : content
+        translator.sending(text, uuid: uuid)
         write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
                "message": ["role": "user", "content": body]])
+    }
+
+    /// As /rename in the CLI; its echo, output and result aren't shown.
+    func rename(_ name: String) {
+        let uuid = UUID().uuidString.lowercased()
+        translator.renaming(uuid: uuid)
+        write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
+               "message": ["role": "user", "content": "/rename \(name)"]])
     }
 
     func interrupt() async throws { _ = try await request(["subtype": "interrupt"]) }
@@ -146,8 +161,23 @@ final class ClaudeCodeSession: AgentSession {
 
     func stopTask(_ id: String) async throws { _ = try await request(["subtype": "stop_task", "task_id": id]) }
 
-    func contextUsage() async throws -> JSONObject {
-        try await request(["subtype": "get_context_usage", "detail": "summary"])
+    /// As /effort in the CLI: a settings overlay (`apply_flag_settings`),
+    /// then the effort read back, since Claude Code answers "success" even
+    /// to a level it doesn't take (found 2026-12-17).
+    func setEffort(_ effort: String?) async throws -> String? {
+        if let effort { _ = try await request(["subtype": "apply_flag_settings", "settings": ["effortLevel": effort]]) }
+        return try await currentEffort()
+    }
+
+    /// The effort in effect (`get_settings`).
+    private func currentEffort() async throws -> String? {
+        let s = try await request(["subtype": "get_settings"], timeout: 15)
+        return (s["applied"] as? JSONObject)?["effort"] as? String ?? (s["effective"] as? JSONObject)?["effortLevel"] as? String
+    }
+
+    func contextPercent() async throws -> Double? {
+        let usage = try await request(["subtype": "get_context_usage", "detail": "summary"])
+        return usage["percentage"] as? Double ?? (usage["percentage"] as? Int).map(Double.init)
     }
 
     func setRemoteControl(_ enabled: Bool, name: String?) async throws -> URL? {
@@ -168,20 +198,9 @@ final class ClaudeCodeSession: AgentSession {
         transport.signal(SIGKILL)
     }
 
-    /// For quitting: close every session's input at once, then the same
-    /// signals, blocking the main thread at most about 3 s.
-    static func stopAll(_ sessions: [ClaudeCodeSession]) {
-        let running = sessions.filter(\.transport.isRunning)
-        guard !running.isEmpty else { return }
-        for s in running { s.stopping = true; s.transport.closeInput() }
-        func wait(_ seconds: Double) {
-            let end = Date().addingTimeInterval(seconds)
-            while Date() < end, running.contains(where: \.transport.isRunning) { usleep(20_000) }
-        }
-        wait(2)
-        for s in running { s.transport.signal(SIGTERM) }
-        wait(1)
-        for s in running { s.transport.signal(SIGKILL) }
+    func prepareToQuit() {
+        stopping = true
+        transport.closeInput()
     }
 
     private func waitForExit(_ seconds: Double) async -> Bool {
@@ -240,7 +259,8 @@ final class ClaudeCodeSession: AgentSession {
         default:
             if m["sdk_host_only"] as? Bool == true { return }
             if m["type"] as? String == "result" { lastResultWasError = m["is_error"] as? Bool == true }
-            onEvent?(.message(m))
+            onMessage?(m)
+            for update in translator.translate(m) { onEvent?(.update(update)) }
         }
     }
 
@@ -280,6 +300,9 @@ final class ClaudeCodeSession: AgentSession {
         case .deny(let message, let interrupt):
             reply = ["behavior": "deny", "message": message]
             if interrupt { reply["interrupt"] = true }
+        case .choice:
+            // Claude Code's requests carry no choices; nothing offers one.
+            reply = ["behavior": "deny", "message": "Unsupported answer"]
         }
         // The SDK adds the tool use's id to every answer.
         if let toolUseID = request.toolUseID { reply["toolUseID"] = toolUseID }

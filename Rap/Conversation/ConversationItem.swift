@@ -42,6 +42,9 @@ final class ConversationItem: ObservableObject, Identifiable {
 
     // Tool calls
     var toolName = ""
+    /// What the tool does, for any provider (the views still read Claude's
+    /// `toolName` and `input`).
+    var toolKind: ToolKind = .other
     @Published var input: JSONObject = [:]
     @Published var result: String?
     @Published var resultIsError = false

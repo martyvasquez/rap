@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ActivityCenter.shared.isFocused = { [weak self] pane in
             self?.windows.contains { $0.focusedPaneID == pane } ?? false
         }
+        AgentStatus.shared.refresh()
         ClaudeSetup.checkAtLaunch()
         Updater.shared.start()
         #if DEBUG
@@ -37,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
         case "git":
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.current?.openGit() }
+        case "settings":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsWindow.shared.show(nil) }
         case "activity":
             // -RapDebugOpenDelay 30: after a prompt's reply has come.
             let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
@@ -169,6 +172,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -RapDebugResume <session id>: a tab resuming that Claude Code
+        // session; logs how long until its transcript has laid out.
+        if let id = UserDefaults.standard.string(forKey: "RapDebugResume") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let project = self.current?.state.project else { return }
+                let start = Date()
+                let tab = project.addTab()
+                project.openConversation(in: tab, sessionID: id, restoring: true)
+                NSLog("RapDebugResume history read in %.0f ms, %d items", Date().timeIntervalSince(start) * 1000,
+                      tab.conversation?.items.count ?? 0)
+                DispatchQueue.main.async {
+                    self.current?.window?.contentView?.layoutSubtreeIfNeeded()
+                    self.current?.window?.displayIfNeeded()
+                    NSLog("RapDebugResume shown in %.0f ms", Date().timeIntervalSince(start) * 1000)
+                }
+            }
+        }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
         // the front tab, half a second apart (right, down, terminal,
         // conversation, zoom, left, up, close).
@@ -197,8 +217,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // screen capture needed).
         if let path = UserDefaults.standard.string(forKey: "RapDebugSnapshot") {
             let delay = UserDefaults.standard.double(forKey: "RapDebugSnapshotDelay")
-            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
-                let window = self.current?.window
+            // -RapDebugSnapshotSeries 10: that many, a second apart (path-1.png, path-2.png…).
+            let series = max(1, UserDefaults.standard.integer(forKey: "RapDebugSnapshotSeries"))
+            for i in 0..<series {
+            let path = series == 1 ? path : (path as NSString).deletingPathExtension + "-\(i + 1).png"
+            DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4) + Double(i)) {
+                // -RapDebugOpen settings: the Settings window.
+                let window = UserDefaults.standard.string(forKey: "RapDebugOpen") == "settings"
+                    ? NSApp.windows.first { $0.title == "Settings" } : self.current?.window
                 // -RapDebugSnapshotFrame YES: with the title bar (the window's frame view).
                 let frame = UserDefaults.standard.bool(forKey: "RapDebugSnapshotFrame")
                 let content = (window?.attachedSheet ?? window)?.contentView
@@ -206,6 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                NSLog("RapSnapshot %@", (path as NSString).lastPathComponent)
+            }
             }
         }
         // -RapDebugQuotes YES: quotes in the open conversation's composer,
@@ -231,17 +259,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 guard let project = self.current?.state.project else { return }
                 let tab = project.addTab()
-                project.openConversation(in: tab)
+                // -RapDebugProvider codex: on another agent.
+                let provider = Providers.provider(id: UserDefaults.standard.string(forKey: "RapDebugProvider")) ?? Providers.claude
+                project.openConversation(in: tab, provider: provider)
                 if let mode = UserDefaults.standard.string(forKey: "RapDebugMode") {
                     tab.conversation?.setPermissionMode(mode)
                 }
                 tab.conversation?.post(prompt)
+                // -RapDebugDraft "/co" [-RapDebugDraftDelay 20]: typed into its composer later.
+                if let draft = UserDefaults.standard.string(forKey: "RapDebugDraft"), let c = tab.conversation {
+                    let delay = max(1, UserDefaults.standard.double(forKey: "RapDebugDraftDelay"))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { c.draft = draft }
+                }
                 // -RapDebugThenPrompt "…": sent once the first turn has ended
                 // (a prompt sent at the end of a long transcript).
                 if let next = UserDefaults.standard.string(forKey: "RapDebugThenPrompt"), let c = tab.conversation {
                     func sendWhenIdle() {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                            if c.phase == .idle && c.items.count > 1 { c.post(next) } else { sendWhenIdle() }
+                            guard c.phase == .idle && c.items.count > 1 else { sendWhenIdle(); return }
+                            NSLog("RapDebugThenPrompt sent")
+                            // -RapDebugThenQuote YES: sent as a reply quoting the last answer, as by hand.
+                            if UserDefaults.standard.bool(forKey: "RapDebugThenQuote"), let reply = c.items.last(where: { $0.kind == .assistant }) {
+                                let lines = reply.text.split(separator: "\n").map(String.init)
+                                c.addQuotes([lines.first ?? reply.text], source: reply.id)
+                                c.quotes[0].note = "Why this one?"
+                                c.addQuotes([lines.last ?? reply.text], source: reply.id)
+                                c.draft = next
+                                c.submit()
+                            } else {
+                                c.post(next)
+                            }
                         }
                     }
                     sendWhenIdle()
@@ -292,7 +339,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Claude Code first, all at once (close input, then signals), so
         // quitting waits at most a few seconds however many tabs there are.
         let panes = store.projects.flatMap(\.tabs).flatMap(\.panes)
-        ClaudeCodeSession.stopAll(panes.compactMap { $0.conversation?.claudeCodeSession })
+        AgentSessions.stopAll(panes.compactMap { $0.conversation?.session })
+        CodexHistory.shared.stop()
         panes.forEach { $0.terminal?.terminate() }
     }
 
@@ -413,6 +461,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func go(to entry: ActivityCenter.Entry, from controller: MainWindowController?) {
         guard entry.isLive, let project = entry.project, let tab = entry.tab, let pane = entry.pane else { return }
         go(to: pane, in: tab, of: project, from: controller)
+    }
+
+    /// Runs `command` in a new terminal tab of the front project (a fix from
+    /// Settings ▸ Agents, which checks again when it's next in front).
+    func runInTerminal(_ command: String) {
+        guard let w = current, let project = w.state.project else { return }
+        let tab = project.addTab()
+        project.openTerminal(in: tab)
+        guard let session = tab.terminal else { return }
+        _ = session.view   // start the shell
+        w.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            session.terminalView?.pty?.write(Data((command + "\n").utf8))
+        }
     }
 
     /// A macOS notification clicked: the pane it came from, if it's still open.
