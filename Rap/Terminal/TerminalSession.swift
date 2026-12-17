@@ -14,6 +14,17 @@ final class TerminalSession: ObservableObject, Identifiable {
     /// The shell's current directory, as last seen.
     @Published private(set) var directory: String
 
+    /// What the program in it says it's doing (OSC 7501).
+    @Published private(set) var status = ProgramStatus()
+    /// When its summary became working (for "how long" in the dropdown).
+    private(set) var workingSince: Date?
+    var isWorking: Bool { status.summary == .working }
+    /// Done, error or needing you: for the notifications dropdown.
+    let alerts = PassthroughSubject<Conversation.Alert, Never>()
+    /// A notification the program asked for (OSC 9, OSC 777): title, body.
+    var onDesktopNotification: ((String, String) -> Void)?
+    private var hadProgram = false
+
     /// Called when the shell exits.
     var onExit: (() -> Void)?
     /// A terminal tab's: drawn on the page's background.
@@ -39,6 +50,9 @@ final class TerminalSession: ObservableObject, Identifiable {
         v.terminal.usesPageBackground = onPage
         _view = v
         v.terminal.onExit = { [weak self] _ in self?.onExit?() }
+        v.terminal.onProgramStatus = { [weak self] report in self?.update { $0.apply(report) } }
+        v.terminal.onPromptStart = { [weak self] in self?.update { $0.programEnded() } }
+        v.terminal.onDesktopNotification = { [weak self] title, body in self?.onDesktopNotification?(title, body) }
         v.terminal.$title.combineLatest(v.terminal.$pwd)
             .sink { [weak self] _, _ in self?.refresh() }
             .store(in: &cancellables)
@@ -68,6 +82,11 @@ final class TerminalSession: ObservableObject, Identifiable {
             running = nil
         }
         if running != program { program = running }
+        // The program exited (polled: there's no event for it without
+        // shell integration): what it was working on or asking is over.
+        let has = t.pty?.hasRunningProcess == true
+        if hadProgram && !has { update { $0.programEnded() } }
+        hadProgram = has
         let name: String
         if !t.title.isEmpty, !t.title.contains("@") {
             name = t.title
@@ -77,6 +96,28 @@ final class TerminalSession: ObservableObject, Identifiable {
             name = pwd == NSHomeDirectory() ? "~" : (pwd as NSString).lastPathComponent
         }
         if name != title { title = name }
+    }
+
+    /// Changes the records, and says when that's news (done, error, blocked).
+    private func update(_ change: (inout ProgramStatus) -> Void) {
+        var new = status
+        change(&new)
+        guard new != status else { return }
+        let old = status
+        status = new
+        if new.summary == .working, old.summary != .working { workingSince = Date() }
+        if new.summary != .working { workingSince = nil }
+        if let alert = new.alert(after: old) { alerts.send(alert) }
+    }
+
+    /// You looked at it: done and error have been seen.
+    func statusSeen() { update { $0.seen() } }
+
+    /// For the dropdown: the program and what it says ("claude · Waiting for approval").
+    var statusLine: String? {
+        guard let r = status.leading?.report else { return nil }
+        let parts = [r.title.isEmpty ? (status.app ?? "") : r.title, r.message].map { UntrustedText.clean($0) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     func terminate() {

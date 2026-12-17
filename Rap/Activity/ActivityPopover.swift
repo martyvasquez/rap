@@ -71,7 +71,8 @@ struct ActivityPopover: View {
                 SectionBadge(section: e.section)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).font(Theme.controlMedium).foregroundStyle(lit ? .white : Theme.text)
-                    Text(e.project?.name ?? "").font(Theme.small).foregroundStyle(dim)
+                    Text([e.project?.name, e.detail].compactMap { $0 }.joined(separator: " · "))
+                        .font(Theme.small).foregroundStyle(dim)
                 }
                 .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)

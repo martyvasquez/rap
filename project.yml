@@ -92,6 +92,7 @@ targets:
       - path: Rap/Git
       - path: Rap/Projects/PaneLayout.swift
       - path: Rap/Activity/NotificationList.swift
+      - path: Rap/Terminal/ProgramStatus.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.tests

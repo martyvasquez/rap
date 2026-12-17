@@ -43,6 +43,9 @@ final class Pane: ObservableObject, Identifiable {
         return nil
     }
 
+    /// Claude working in it, or a program in its terminal saying it's working (OSC 7501).
+    var isWorking: Bool { conversation?.phase == .working || terminal?.isWorking == true }
+
     /// Stops whatever runs in it.
     func terminate() {
         terminal?.terminate()
@@ -100,6 +103,8 @@ final class Tab: ObservableObject, Identifiable {
 
     var hasRunningProcess: Bool { panes.contains { $0.terminal?.hasRunningProcess == true } }
     var hasWorkingConversation: Bool { panes.contains { $0.conversation?.phase == .working } }
+    /// Any pane working (a conversation, or a terminal's program): the tab's spinner.
+    var isWorking: Bool { panes.contains(where: \.isWorking) }
 
     /// Stops whatever runs in its panes.
     func terminate() { panes.forEach { $0.terminate() } }
@@ -210,6 +215,14 @@ final class Project: ObservableObject, Identifiable {
             }
         }
         if case .terminal(let session) = content {
+            ActivityCenter.shared.watch(session, in: pane, of: tab, project: self)
+            tab.workingWatch[pane.id] = session.$status.map(\.summary).removeDuplicates().dropFirst().sink { [weak tab] _ in
+                tab?.objectWillChange.send()
+            }
+            session.onDesktopNotification = { [weak self, weak pane] title, body in
+                guard let self, let pane else { return }
+                SystemNotifications.shared.terminalAsked(title: title, body: body, pane: pane, project: self)
+            }
             // The shell exiting closes its pane (and the tab, if it was the last).
             session.onExit = { [weak self, weak tab, weak pane] in
                 guard let self, let tab, let pane else { return }

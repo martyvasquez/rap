@@ -34,6 +34,13 @@ nonisolated final class VTTerminal: @unchecked Sendable {
     /// A shell integration mark (OSC 133): a prompt, input, a command's
     /// output or its end. Called on the writing thread; hop to main.
     var onSemanticPrompt: (@Sendable (GhosttySemanticPromptKind) -> Void)?
+    /// A program status report (OSC 7501), already checked and decoded by
+    /// libghostty-vt; installing it also answers programs that ask whether
+    /// the terminal understands it. Called on the writing thread; hop to main.
+    var onProgramStatus: (@Sendable (ProgramStatus.Report) -> Void)?
+    /// A desktop notification (OSC 9, OSC 777): title (may be empty) and
+    /// body. Called on the writing thread; hop to main.
+    var onDesktopNotification: (@Sendable (_ title: String, _ body: String) -> Void)?
 
     /// Output arrived since the last frame was rendered.
     private var _outputPending = false
@@ -83,6 +90,33 @@ nonisolated final class VTTerminal: @unchecked Sendable {
             guard let ud, let event else { return }
             Unmanaged<VTTerminal>.fromOpaque(ud).takeUnretainedValue().onSemanticPrompt?(event.pointee.kind)
         }
+        let programStatus: GhosttyTerminalProgramStatusFn = { _, ud, report in
+            guard let ud, let r = report?.pointee else { return }
+            let state: ProgramStatus.State? = switch r.state {
+            case GHOSTTY_PROGRAM_STATUS_STATE_IDLE: .idle
+            case GHOSTTY_PROGRAM_STATUS_STATE_WORKING: .working
+            case GHOSTTY_PROGRAM_STATUS_STATE_DONE: .done
+            case GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED: .blocked
+            case GHOSTTY_PROGRAM_STATUS_STATE_ERROR: .error
+            case GHOSTTY_PROGRAM_STATUS_STATE_CLEAR: nil
+            default: .idle  // a state this build doesn't know
+            }
+            let kind: ProgramStatus.Kind = switch r.kind {
+            case GHOSTTY_PROGRAM_STATUS_KIND_PERMISSION: .permission
+            case GHOSTTY_PROGRAM_STATUS_KIND_QUESTION: .question
+            case GHOSTTY_PROGRAM_STATUS_KIND_AUTH: .auth
+            default: .none
+            }
+            let report = ProgramStatus.Report(state: state, kind: kind, progress: r.progress < 0 ? nil : Int(r.progress),
+                                              id: VTTerminal.string(r.id), app: VTTerminal.string(r.app),
+                                              title: VTTerminal.string(r.title), message: VTTerminal.string(r.message))
+            Unmanaged<VTTerminal>.fromOpaque(ud).takeUnretainedValue().onProgramStatus?(report)
+        }
+        let notification: GhosttyTerminalDesktopNotificationFn = { _, ud, n in
+            guard let ud, let n = n?.pointee else { return }
+            Unmanaged<VTTerminal>.fromOpaque(ud).takeUnretainedValue()
+                .onDesktopNotification?(VTTerminal.string(n.title), VTTerminal.string(n.body))
+        }
         let xtversion: GhosttyTerminalXtversionFn = { _, _ in
             GhosttyString(ptr: VTTerminal.versionString.baseAddress, len: VTTerminal.versionString.count)
         }
@@ -92,6 +126,14 @@ nonisolated final class VTTerminal: @unchecked Sendable {
         ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(bell, to: UnsafeRawPointer.self))
         ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_XTVERSION, unsafeBitCast(xtversion, to: UnsafeRawPointer.self))
         ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, unsafeBitCast(semanticPrompt, to: UnsafeRawPointer.self))
+        ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, unsafeBitCast(programStatus, to: UnsafeRawPointer.self))
+        ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, unsafeBitCast(notification, to: UnsafeRawPointer.self))
+    }
+
+    /// A borrowed C string from a callback, copied.
+    private static func string(_ s: GhosttyString) -> String {
+        guard let p = s.ptr, s.len > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: p, count: s.len), as: UTF8.self)
     }
 
     nonisolated(unsafe) private static let versionString: UnsafeBufferPointer<UInt8> = {
