@@ -219,9 +219,9 @@ talks** (an adapter).
   saved model needs no prefix; `ModelCatalog` is keyed by provider, and the
   cross-provider menu (P4) groups by provider.
 - **Saved tabs record the provider** (old saves: `claude`). A saved
-  provider this build doesn't know (written by a newer Rap) falls back to
-  Claude Code for now; once there are several, it should open as a notice
-  instead of resuming another agent's session id in Claude.
+  provider this build doesn't know (written by a newer Rap) opens as a
+  notice and starts nothing (`UnknownProvider`), and saves back as it was,
+  so a Rap that knows it can resume it (fixed 2026-12-17).
 
 ### Three kinds of adapter
 

@@ -212,3 +212,23 @@ final class CodexProvider: Provider {
         return nil
     }
 }
+
+/// A saved conversation's provider that this build of Rap doesn't know
+/// (saved by a newer Rap). Keeps its id, so the tab saves back as it was
+/// and a Rap that knows it can resume it; starts nothing.
+final class UnknownProvider: Provider {
+    let id: String
+    var agentName: String { id }
+    var productName: String { id }
+    let capabilities: AgentCapabilities = []
+    let modes: [AgentMode] = []
+    let check = ProviderCheck(binary: "", minimumVersion: "0", signInArguments: []) { _ in nil }
+
+    init(id: String) { self.id = id }
+
+    func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession {
+        throw AgentError.refused("This conversation is with “\(id)”, which this version of Rap doesn’t know. Update Rap to continue it.")
+    }
+
+    func history(sessionID: String, upTo: String?) -> AgentHistory? { nil }
+}

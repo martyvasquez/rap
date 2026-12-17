@@ -48,4 +48,17 @@ import Testing
         #expect(caps.contains([.modes, .slashCommands, .contextUsage, .remoteControl, .promptSuggestions, .images]))
         #expect(caps.canFork)
     }
+
+    /// A tab saved by a newer Rap, with an agent this one doesn't know:
+    /// not resumed in Claude Code, and saved back as it was.
+    @Test func anUnknownProviderIsKeptNotRunAsClaude() async {
+        let c = Conversation(cwd: NSTemporaryDirectory(), sessionID: "thread-9", provider: UnknownProvider(id: "gemini"))
+        #expect(c.provider.id == "gemini")
+        #expect(c.sessionID == "thread-9")
+        #expect(c.items.first?.kind == .notice)
+        c.post("hi")
+        await settle()
+        #expect(c.items.contains { $0.kind == .error && $0.text.contains("gemini") })
+        #expect(c.phase == .idle)
+    }
 }

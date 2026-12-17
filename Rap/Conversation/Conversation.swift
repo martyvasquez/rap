@@ -151,7 +151,9 @@ final class Conversation: ObservableObject, Identifiable {
             permissionMode = mode
             noteOffered(mode)
         }
-        if let sessionID {
+        if provider is UnknownProvider {
+            append(.notice, "This conversation is with “\(provider.id)”, which this version of Rap doesn’t know. Update Rap to see and continue it.")
+        } else if let sessionID {
             loadHistory(sessionID)
         } else if let forkSource {
             self.forkSource = forkSource

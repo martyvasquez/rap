@@ -505,8 +505,8 @@ final class Project: ObservableObject, Identifiable {
         if s.kind == "terminal" { openTerminal(in: tab, pane: pane, directory: s.directory) }
         if s.kind == "conversation" {
             let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
-            // A provider this build doesn't know (saved by a newer Rap): Claude Code, the only one so far.
-            let provider = Providers.provider(id: s.provider) ?? Providers.claude
+            // A provider this build doesn't know (saved by a newer Rap): kept as it was, not started.
+            let provider = Providers.provider(id: s.provider) ?? UnknownProvider(id: s.provider ?? "unknown")
             openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, title: s.title, fork: fork,
                              provider: provider, restoring: true)
         }
