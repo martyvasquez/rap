@@ -252,7 +252,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             hosted[pane.id] = v
             return v
         case .conversation(let conversation):
-            if let v = hosted[pane.id] as? NSHostingView<ConversationView> { return v }
+            // The same conversation (an agent switched before the first prompt is a new one).
+            if let v = hosted[pane.id] as? NSHostingView<ConversationView>, v.rootView.conversation === conversation { return v }
             let v = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name, fork: {
                 [weak project, weak conversation, weak tab] item in
                 guard let project, let conversation, let tab else { return }
@@ -260,6 +261,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }, handoff: { [weak project, weak conversation, weak tab] provider, model, item in
                 guard let project, let conversation, let tab else { return }
                 project.handOff(conversation, upTo: item, to: provider, model: model, after: tab)
+            }, switchAgent: { [weak project, weak tab, weak pane] provider, model, effort in
+                guard let project, let tab, let pane else { return }
+                project.switchAgent(of: pane, in: tab, to: provider, model: model, effort: effort)
             }))
             hosted[pane.id] = v
             return v

@@ -226,6 +226,16 @@ final class Project: ObservableObject, Identifiable {
                          handoff: h, carried: items, provider: provider)
     }
 
+    /// Before anything is sent, another agent for this tab: its conversation
+    /// is replaced (the first agent stopped), keeping a handoff it carries.
+    func switchAgent(of pane: Pane, in tab: Tab, to provider: Provider, model: String?, effort: String?) {
+        guard let old = pane.conversation, !old.items.contains(where: { $0.kind == .user && !$0.carried }) else { return }
+        Task { await old.stop() }
+        let carried = old.items.filter(\.carried)
+        openConversation(in: tab, pane: pane, model: model, effort: effort, title: old.title, handoff: old.handoff,
+                         carried: carried, provider: provider)
+    }
+
     private func setContent(_ content: Tab.Content, of pane: Pane, in tab: Tab) {
         objectWillChange.send()
         tab.objectWillChange.send()

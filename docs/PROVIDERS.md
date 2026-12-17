@@ -350,6 +350,17 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   saved with the tab. Checked in Rap Debug: Claude to Codex, and Codex
   answered with a code word only the Claude conversation had; and after a
   relaunch. Not tried: Codex to Claude, and the menus by hand.)
+  **Then (2026-12-17), after a reference Marty showed:** one "Start a
+  conversation" in a new tab (the default agent), and one picker on the
+  composer's model button ("GPT-6.3-Astra · Low") for agent, model and
+  reasoning: agents down the left, the agent's models in the middle
+  (search, ⌘1–⌘9, "Show N more"), the highlighted model's reasoning
+  levels on the right. Another agent before the first prompt switches the
+  tab (its conversation replaced, nothing to carry); after, it continues in
+  a new tab (the handoff), as the picker's footer says. Not built: the
+  reference's favourites and "+", and its Standard/Fast speed switch
+  (Claude Code and Codex both list a fast mode; how to turn it on isn't
+  checked yet). Agent marks are Rap's own glyphs, not the companies' logos.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
 
