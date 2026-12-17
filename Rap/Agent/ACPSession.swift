@@ -61,6 +61,10 @@ final class ACPSession: AgentSession {
         }
         sessionID = r["sessionId"] as? String ?? sessionID
         configOptions = r["configOptions"] as? [JSONObject] ?? []
+        // A fresh session's level is the agent's default; a resumed or
+        // forked one's may be the user's own choice (ModelCatalog keeps the
+        // default learned before).
+        if r["sessionId"] != nil, launch.resume == nil { defaultLevel = option("thought_level")?["currentValue"] as? String }
         let mode = option("mode")?["currentValue"] as? String ?? (r["modes"] as? JSONObject)?["currentModeId"] as? String
         if let id = sessionID {
             onEvent?(.update(.session(id: id, model: option("model")?["currentValue"] as? String, mode: mode)))
@@ -185,6 +189,9 @@ final class ACPSession: AgentSession {
 
     // MARK: Config options
 
+    /// The thinking level a fresh session started with: the agent's default.
+    private var defaultLevel: String?
+
     /// The option of a category (ACP's config options: model, thought_level, mode).
     private func option(_ category: String) -> JSONObject? {
         configOptions.first { $0["category"] as? String == category }
@@ -205,7 +212,7 @@ final class ACPSession: AgentSession {
         return (option("model")?["options"] as? [JSONObject] ?? []).compactMap { o in
             guard let value = o["value"] as? String else { return nil }
             return AgentInfo.Model(value: value, name: o["name"] as? String ?? value, detail: o["description"] as? String ?? "",
-                                   efforts: levels, defaultEffort: nil, isDefault: value == current)
+                                   efforts: levels, defaultEffort: defaultLevel, isDefault: value == current)
         }
     }
 

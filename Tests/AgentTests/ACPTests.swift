@@ -50,6 +50,29 @@ import Testing
         #expect(c.permissionMode == "default")
     }
 
+    /// The level a fresh session starts on is the agent's default, so the
+    /// picker can tick it before a restored tab's session starts.
+    @Test func aFreshSessionsLevelIsTheDefault() async {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        #expect(c.currentModel?.defaultEffort == "high")
+    }
+
+    /// A list that doesn't say (a resumed ACP session) keeps the default
+    /// learned before; one that does say wins.
+    @Test func theCatalogKeepsAKnownDefault() {
+        let id = "test-catalog-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "RapModels.\(id)") }
+        let m = AgentInfo.Model(value: "g", name: "G", detail: "", efforts: ["low", "high"], defaultEffort: "high", isDefault: true)
+        ModelCatalog.remember([m], for: id)
+        var silent = m; silent.defaultEffort = nil
+        #expect(ModelCatalog.remember([silent], for: id).first?.defaultEffort == "high")
+        #expect(ModelCatalog.models(id).first?.defaultEffort == "high")
+        var low = m; low.defaultEffort = "low"
+        #expect(ModelCatalog.remember([low], for: id).first?.defaultEffort == "low")
+    }
+
     @Test func aPromptStreamsAndEndsWithItsStopReason() async {
         let c = conversation()
         c.startIfNeeded()
