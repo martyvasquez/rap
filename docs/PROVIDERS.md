@@ -337,6 +337,19 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   in; both stay hidden. The per-release drift check should note when
   they leave experimental.)
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
+  (**Built** 2026-12-17, `Handoff.swift`: the model menu lists other agents'
+  models under "Continue in a new tab with <agent>", and the fork button
+  is a menu: with the same agent (exact) or with another (carried over).
+  The conversation goes as text inside a `<rap-handoff from="…">` marker
+  ahead of the new tab's first prompt: prompts and replies, tool calls as
+  one line each, images and thinking left out, the oldest part dropped past
+  60,000 characters. The new tab shows the carried items greyed above
+  "Continued from Claude Code (Opus 5.5) · the earlier conversation was
+  carried over as text"; read back from the new agent's history, the
+  marker shows as that line, not the text. A handoff not sent yet is
+  saved with the tab. Checked in Rap Debug: Claude to Codex, and Codex
+  answered with a code word only the Claude conversation had; and after a
+  relaunch. Not tried: Codex to Claude, and the menus by hand.)
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
 

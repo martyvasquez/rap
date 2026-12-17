@@ -6,6 +6,9 @@ extension EnvironmentValues {
     @Entry var quoteAction: (([String]) -> Void)? = nil
     /// "Fork from here" on a turn's last reply.
     @Entry var forkAction: ((ConversationItem) -> Void)? = nil
+    /// "Continue in a new tab with…": another agent (and model), carrying
+    /// the conversation up to an item (nil: all of it) (P4).
+    @Entry var handoffAction: ((Provider, String?, ConversationItem?) -> Void)? = nil
     /// The project's folder: relative file paths in replies are found from it.
     @Entry var fileRoot: String? = nil
     /// The transcript a text view is in: a selection runs across the text

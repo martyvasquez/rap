@@ -44,8 +44,8 @@ struct TranscriptView: View {
         VStack(alignment: .leading, spacing: 18) {
             ForEach(Self.rows(conversation.items)) { row in
                 switch row {
-                case .item(let item): ItemView(item: item, conversation: conversation)
-                case .steps(let items): StepsView(items: items, conversation: conversation)
+                case .item(let item): ItemView(item: item, conversation: conversation).opacity(item.carried ? 0.45 : 1)
+                case .steps(let items): StepsView(items: items, conversation: conversation).opacity(items.first?.carried == true ? 0.45 : 1)
                 }
             }
         }
@@ -165,6 +165,8 @@ private struct ReplyView: View {
     @ObservedObject var item: ConversationItem
     @ObservedObject var conversation: Conversation
     @Environment(\.forkAction) private var fork
+    @Environment(\.handoffAction) private var handoff
+    @ObservedObject private var status = AgentStatus.shared
     @State private var hovering = false
 
     var body: some View {
@@ -176,14 +178,13 @@ private struct ReplyView: View {
             if item.endsTurn {
                 HStack(spacing: 6) {
                     if let line = timeLine { Text(line).font(Theme.contentSmall).foregroundStyle(Theme.faint) }
-                    if hovering {
+                    if hovering && !item.carried {
                         CopyButton(text: item.turnText.isEmpty ? item.text : item.turnText, help: "Copy Response")
-                        if let fork, canFork {
-                            Button { fork(item) } label: {
+                        if !forkChoices.isEmpty {
+                            ChoiceMenuButton(title: "Fork from here", width: 320) { forkChoices } label: {
                                 Image(systemName: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Theme.secondary)
                                     .frame(width: 22, height: 22).contentShape(Rectangle())
                             }
-                            .buttonStyle(HoverFill())
                             .help("Fork from Here: a new tab with the conversation up to this reply")
                         }
                     }
@@ -205,6 +206,25 @@ private struct ReplyView: View {
 
     /// A reply Claude Code has saved, in a session that exists.
     private var canFork: Bool { item.entryUUID != nil && conversation.sessionID != nil }
+
+    /// The same agent (an exact fork), then each other agent that's on (the
+    /// conversation up to here carried over as text).
+    private var forkChoices: [MenuChoice] {
+        var list: [MenuChoice] = []
+        if let fork, canFork {
+            list.append(MenuChoice(id: "fork", title: "With \(conversation.provider.agentName)",
+                                   detail: "An exact copy up to this reply") { fork(item) })
+        }
+        if let handoff {
+            let others = status.offered.filter { $0.id != conversation.provider.id }
+            if !others.isEmpty, !list.isEmpty { list.append(.divider("d")) }
+            for p in others {
+                list.append(MenuChoice(id: "to-\(p.id)", title: "With \(p.agentName)",
+                                       detail: "Carried over as text, up to this reply") { handoff(p, nil, item) })
+            }
+        }
+        return list
+    }
 
     private var timeLine: String? {
         var parts: [String] = []

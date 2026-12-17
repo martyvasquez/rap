@@ -271,6 +271,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let delay = max(1, UserDefaults.standard.double(forKey: "RapDebugDraftDelay"))
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { c.draft = draft }
                 }
+                // -RapDebugHandoff codex -RapDebugHandoffPrompt "…": once the first
+                // turn has ended, the conversation handed off to that agent in a
+                // new tab, which is sent the prompt.
+                if let toID = UserDefaults.standard.string(forKey: "RapDebugHandoff"), let c = tab.conversation {
+                    func handOffWhenIdle() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            guard c.phase == .idle && c.items.count > 1 else { handOffWhenIdle(); return }
+                            guard let to = Providers.provider(id: toID) else { return }
+                            project.handOff(c, upTo: nil, to: to, model: nil, after: tab)
+                            NSLog("RapDebugHandoff opened")
+                            if let next = UserDefaults.standard.string(forKey: "RapDebugHandoffPrompt") {
+                                project.selectedTab?.conversation?.post(next)
+                            }
+                        }
+                    }
+                    handOffWhenIdle()
+                }
                 // -RapDebugThenPrompt "…": sent once the first turn has ended
                 // (a prompt sent at the end of a long transcript).
                 if let next = UserDefaults.standard.string(forKey: "RapDebugThenPrompt"), let c = tab.conversation {

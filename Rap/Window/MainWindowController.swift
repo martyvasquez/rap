@@ -253,11 +253,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return v
         case .conversation(let conversation):
             if let v = hosted[pane.id] as? NSHostingView<ConversationView> { return v }
-            let v = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name) {
+            let v = NSHostingView(rootView: ConversationView(conversation: conversation, projectName: project.name, fork: {
                 [weak project, weak conversation, weak tab] item in
                 guard let project, let conversation, let tab else { return }
                 project.fork(conversation, at: item, after: tab)
-            })
+            }, handoff: { [weak project, weak conversation, weak tab] provider, model, item in
+                guard let project, let conversation, let tab else { return }
+                project.handOff(conversation, upTo: item, to: provider, model: model, after: tab)
+            }))
             hosted[pane.id] = v
             return v
         case .diff(let path):

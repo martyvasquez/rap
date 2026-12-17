@@ -9,6 +9,7 @@ struct ConversationView: View {
     @ObservedObject var conversation: Conversation
     let projectName: String
     var fork: ((ConversationItem) -> Void)? = nil
+    var handoff: ((Provider, String?, ConversationItem?) -> Void)? = nil
     @ObservedObject private var appearance = Appearance.shared
     @State private var width: CGFloat = 10_000
     @State private var position = ScrollPosition(edge: .bottom)
@@ -136,6 +137,7 @@ struct ConversationView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
         .environment(\.forkAction, conversation.provider.capabilities.canFork ? fork : nil)
+        .environment(\.handoffAction, handoff)
         .environment(\.fileRoot, conversation.cwd)
         .environment(\.selectionGroup, ObjectIdentifier(conversation))
     }
@@ -633,18 +635,38 @@ private struct RemoteControlMenu: View {
 /// The model menu, from Claude Code's own list (what /model offers).
 private struct ModelMenu: View {
     @ObservedObject var conversation: Conversation
+    @Environment(\.handoffAction) private var handoff
+    @ObservedObject private var status = AgentStatus.shared
 
     var body: some View {
         ChoiceMenuButton(title: "Model", width: 300) {
             if conversation.models.isEmpty {
                 return [MenuChoice(id: "starting", title: "Starting \(conversation.provider.productName)…", enabled: false)]
             }
-            return conversation.models.map { m in
+            var list = conversation.models.map { m in
                 MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
                            checked: m.value == conversation.currentModel?.value) {
                     conversation.setModel(m.value)
                 }
             }
+            // Another agent's models: a new tab, the conversation carried over (P4).
+            if let handoff {
+                for p in status.offered where p.id != conversation.provider.id {
+                    list.append(.divider("d-\(p.id)"))
+                    list.append(MenuChoice(id: "h-\(p.id)", title: "Continue in a new tab with \(p.agentName)", enabled: false))
+                    let models = ModelCatalog.models(p.id)
+                    if models.isEmpty {
+                        list.append(MenuChoice(id: "to-\(p.id)", title: "\(p.productName)’s default model") { handoff(p, nil, nil) })
+                    } else {
+                        for m in models {
+                            list.append(MenuChoice(id: "to-\(p.id)-\(m.value)", title: m.name, detail: m.detail.isEmpty ? nil : m.detail) {
+                                handoff(p, m.value, nil)
+                            })
+                        }
+                    }
+                }
+            }
+            return list
         } label: {
             HStack(spacing: 4) {
                 Text(conversation.modelName ?? "Model")

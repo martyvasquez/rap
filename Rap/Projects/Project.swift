@@ -189,10 +189,11 @@ final class Project: ObservableObject, Identifiable {
     /// right away, so its model menu and commands are there before the
     /// first prompt.
     func openConversation(in tab: Tab, pane: Pane? = nil, sessionID: String? = nil, model: String? = nil, effort: String? = nil,
-                          title: String? = nil, fork: Conversation.ForkSource? = nil, provider: Provider = Providers.claude,
-                          restoring: Bool = false) {
+                          title: String? = nil, fork: Conversation.ForkSource? = nil, handoff: Handoff? = nil,
+                          carried: [ConversationItem] = [], provider: Provider = Providers.claude, restoring: Bool = false) {
         let conversation = Conversation(cwd: path, sessionID: sessionID, pickedModel: model, effort: effort, title: title,
-                                        forkSource: sessionID == nil ? fork : nil, provider: provider)
+                                        forkSource: sessionID == nil ? fork : nil, handoff: sessionID == nil ? handoff : nil,
+                                        carried: carried, provider: provider)
         setContent(.conversation(conversation), of: pane ?? tab.activePane, in: tab)
         if !restoring, sessionID == nil, fork == nil { conversation.startIfNeeded() }
     }
@@ -207,6 +208,22 @@ final class Project: ObservableObject, Identifiable {
         openConversation(in: new, model: conversation.pickedModel, effort: conversation.effort,
                          title: "\(conversation.displayTitle) (fork)", fork: source,
                          provider: conversation.provider)
+    }
+
+    /// "Continue in a new tab with…" (P4): a new tab after `tab` on another
+    /// agent (or model), carrying the conversation over as text, up to and
+    /// including `item` (a reply: "from here"), or all of it.
+    func handOff(_ conversation: Conversation, upTo item: ConversationItem?, to provider: Provider, model: String?,
+                 after tab: Tab) {
+        var items = conversation.items
+        if let item, let i = items.firstIndex(where: { $0 === item }) { items = Array(items[...i]) }
+        let sourceModel = conversation.modelName.map { " (\($0))" } ?? ""
+        let h = Handoff(items: items, source: conversation.provider.productName + sourceModel,
+                        sourceAgent: conversation.provider.agentName)
+        select(tab)
+        let new = addTab()
+        openConversation(in: new, model: model, title: "\(conversation.displayTitle) (\(provider.agentName))",
+                         handoff: h, carried: items, provider: provider)
     }
 
     private func setContent(_ content: Tab.Content, of pane: Pane, in tab: Tab) {
@@ -443,6 +460,9 @@ final class Project: ObservableObject, Identifiable {
         var provider: String?
         /// The reasoning effort chosen in it (Codex).
         var effort: String?
+        /// A handoff not sent yet (P4): where from, and the text it sends.
+        var handoffSource: String?
+        var handoffContext: String?
         var model: String?
         var title: String?
         /// A fork not started yet: where it forks from.
@@ -474,7 +494,8 @@ final class Project: ObservableObject, Identifiable {
         case .new, .diff: SavedTab(kind: "new")
         case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory, name: pane.customName)
         case .conversation(let c):
-            SavedTab(kind: "conversation", sessionID: c.sessionID, provider: c.provider.id, effort: c.effort, model: c.pickedModel, title: c.title,
+            SavedTab(kind: "conversation", sessionID: c.sessionID, provider: c.provider.id, effort: c.effort,
+                     handoffSource: c.handoff?.source, handoffContext: c.handoff?.context, model: c.pickedModel, title: c.title,
                      forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
         }
     }
@@ -511,7 +532,9 @@ final class Project: ObservableObject, Identifiable {
             let fork = s.forkFrom.flatMap { from in s.forkAt.map { Conversation.ForkSource(sessionID: from, entryUUID: $0, title: s.forkTitle ?? "") } }
             // A provider this build doesn't know (saved by a newer Rap): kept as it was, not started.
             let provider = Providers.provider(id: s.provider) ?? UnknownProvider(id: s.provider ?? "unknown")
+            let handoff = s.handoffSource.flatMap { src in s.handoffContext.map { Handoff(source: src, context: $0) } }
             openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, effort: s.effort, title: s.title, fork: fork,
+                             handoff: handoff,
                              provider: provider, restoring: true)
         }
     }
