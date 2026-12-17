@@ -217,7 +217,8 @@ final class Project: ObservableObject, Identifiable {
                  after tab: Tab) {
         var items = conversation.items
         if let item, let i = items.firstIndex(where: { $0 === item }) { items = Array(items[...i]) }
-        let sourceModel = conversation.modelName.map { " (\($0))" } ?? ""
+        // The model only when it's known (a tab not started yet doesn't know it).
+        let sourceModel = conversation.model != nil ? conversation.modelName.map { " (\($0))" } ?? "" : ""
         let h = Handoff(items: items, source: conversation.provider.productName + sourceModel,
                         sourceAgent: conversation.provider.agentName)
         select(tab)

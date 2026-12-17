@@ -161,6 +161,8 @@ struct TabButton: View {
                         WorkingSpinner()
                     } else if tab.terminal != nil {
                         PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
+                    } else if let c = tab.conversation {
+                        AgentGlyph(provider: c.provider, size: 12)
                     }
                     Text(custom).font(Theme.control)
                 }
@@ -327,8 +329,8 @@ private struct ConversationTabLabel: View {
             if working && !conversation.needsInput {
                 WorkingSpinner()
             } else {
-                SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
-                    .frame(width: 11, height: 11)
+                // Its agent's mark (the name turns orange while it waits on you).
+                AgentGlyph(provider: conversation.provider, size: 12)
             }
             Text(conversation.displayTitle)
                 .font(Theme.control)
