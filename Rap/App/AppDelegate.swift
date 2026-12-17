@@ -109,6 +109,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -RapDebugNotifications YES: sample conversations in background tabs
+        // (not started), each with a notification, two working, then the dropdown.
+        if UserDefaults.standard.bool(forKey: "RapDebugNotifications") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let w = self.current, let project = w.state.project else { return }
+                let other = self.store.projects.first { $0 !== project } ?? project
+                let samples: [(String, Conversation.Alert, Project)] = [
+                    ("Fix the failing Git tests", .attention, project),
+                    ("Refactor the pane layout", .error, other),
+                    ("Review the diff view", .attention, other),
+                    ("Write the release notes", .done, project),
+                    ("Add OSC 7501 parsing", .done, other),
+                    ("Tidy the settings window", .done, project),
+                ]
+                for (name, kind, p) in samples {
+                    let tab = p.addTab(select: false)
+                    p.openConversation(in: tab, title: name, restoring: true)
+                    tab.conversation?.alerts.send(kind)
+                }
+                // Two shown as working (they never finish).
+                for (name, p, minutes) in [("Port the diff parser", project, 3.0), ("Run the live tests", other, 0.5)] {
+                    let tab = p.addTab(select: false)
+                    p.openConversation(in: tab, title: name, restoring: true)
+                    tab.conversation?.turnStarted = Date().addingTimeInterval(-minutes * 60)
+                    tab.conversation?.phase = .working
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { w.openActivity() }
+            }
+        }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
         // the front tab, half a second apart (right, down, terminal,
         // conversation, zoom, left, up, close).
@@ -291,14 +320,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return front?.windowController as? MainWindowController ?? windows.last
     }
 
-    // MARK: ⌘1…⌘9: projects while the switcher is open, tabs otherwise (as Rex)
+    // MARK: ⌘1…⌘9: projects while the switcher is open, notifications while theirs is, tabs otherwise (as Rex)
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let flags = e.modifierFlags.intersection([.command, .shift, .option, .control])
             guard flags == .command, let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n),
                   let w = self?.current else { return e }
-            if w.state.switcherOpen { w.openSwitcherProject(number: n) } else { w.selectTab(number: n) }
+            if w.state.switcherOpen { w.openSwitcherProject(number: n) }
+            else if w.state.activityOpen { w.openActivityEntry(number: n) }
+            else { w.selectTab(number: n) }
             return nil
         }
     }

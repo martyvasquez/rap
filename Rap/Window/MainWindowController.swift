@@ -456,6 +456,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// ⌘`n` while the notifications dropdown is open.
+    func openActivityEntry(number n: Int) {
+        guard let entry = ActivityCenter.shared.entry(number: n) else { NSSound.beep(); return }
+        FloatingPanel.shared.close()
+        AppDelegate.shared.go(to: entry, from: self)
+    }
+
     // MARK: Switcher
 
     func toggleSwitcher() {

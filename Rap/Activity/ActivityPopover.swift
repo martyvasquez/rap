@@ -1,26 +1,25 @@
 import SwiftUI
 
 /// The notifications dropdown, under the eye in the title bar (after Rex's):
-/// grouped by kind (Attention, Error, Done), each row the conversation,
-/// its project and how long ago. Click or ⏎ goes there, which clears it.
-/// A filter at the bottom; ↑↓ move.
+/// grouped by kind (Attention, Error, Done, then Working), each row the conversation,
+/// its project, how long ago and its key. A click, ⌘1…⌘9 or ⏎ goes there,
+/// which clears it; ↑↓ move.
 struct ActivityPopover: View {
     @ObservedObject var center: ActivityCenter
     let open: (ActivityCenter.Entry) -> Void
-    /// Drawn to an image (debug): no scroll view or text field, which ImageRenderer can't draw.
+    /// Drawn to an image (debug): no scroll view, which ImageRenderer can't draw.
     var forImage = false
 
-    @State private var filter = ""
     @State private var highlighted: UUID?
-    @FocusState private var filterFocused: Bool
+    @FocusState private var focused: Bool
 
-    private var groups: [(kind: ActivityCenter.Kind, entries: [ActivityCenter.Entry])] { center.groups(filter: filter) }
+    private var groups: [(section: ActivityCenter.Section, entries: [ActivityCenter.Entry])] { center.groups }
     private var flat: [ActivityCenter.Entry] { groups.flatMap(\.entries) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             if flat.isEmpty {
-                Text(center.count == 0 ? "No notifications" : "No matches")
+                Text("No notifications")
                     .font(Theme.control).foregroundStyle(Theme.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: 44)
@@ -29,49 +28,58 @@ struct ActivityPopover: View {
             } else {
                 ScrollView { rows }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 420)
+                    .frame(maxHeight: 460)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !forImage { filterField.padding(.top, 4) }
+        }
+        // The keyboard: ↑↓ and ⏎ (⌘1…⌘9 come through AppDelegate, as the project dropdown's do).
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.downArrow) { move(1); return .handled }
+        .onKeyPress(.upArrow) { move(-1); return .handled }
+        .onKeyPress(.return) {
+            if let e = flat.first(where: { $0.id == highlighted }) ?? flat.first { open(e) }
+            return .handled
         }
         .onAppear {
             highlighted = flat.first?.id
-            filterFocused = true
+            focused = true
         }
-        .onChange(of: filter) {
-            highlighted = flat.first?.id
-            FloatingPanel.shared.fitToContent()
-        }
-        .onChange(of: center.entries.map(\.id)) {
+        .onChange(of: flat.map(\.id)) {
             if !flat.contains(where: { $0.id == highlighted }) { highlighted = flat.first?.id }
             FloatingPanel.shared.fitToContent()
         }
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            ForEach(groups, id: \.kind) { group in
-                Text(group.kind.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+        let numbers = Dictionary(uniqueKeysWithValues: flat.enumerated().map { ($1.id, $0 + 1) })
+        return VStack(alignment: .leading, spacing: 1) {
+            ForEach(groups, id: \.section) { group in
+                Text(group.section.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 10).padding(.top, 6).frame(height: 24, alignment: .bottom)
-                ForEach(group.entries) { row($0) }
+                ForEach(group.entries) { row($0, number: numbers[$0.id].flatMap { $0 <= 9 ? $0 : nil }) }
             }
         }
     }
 
-    private func row(_ e: ActivityCenter.Entry) -> some View {
+    private func row(_ e: ActivityCenter.Entry, number: Int?) -> some View {
         let lit = e.id == highlighted
+        let dim: Color = lit ? .white.opacity(0.75) : Theme.secondary
         return Button { open(e) } label: {
             HStack(spacing: 10) {
-                KindBadge(kind: e.kind)
+                SectionBadge(section: e.section)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).font(Theme.controlMedium).foregroundStyle(lit ? .white : Theme.text)
-                    Text(e.project?.name ?? "").font(Theme.small).foregroundStyle(lit ? .white.opacity(0.75) : Theme.secondary)
+                    Text(e.project?.name ?? "").font(Theme.small).foregroundStyle(dim)
                 }
                 .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
-                TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    Text(Self.ago(e.date)).font(Theme.small.monospacedDigit())
-                        .foregroundStyle(lit ? .white.opacity(0.75) : Theme.secondary)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(number.map { "⌘\($0)" } ?? "").font(Theme.shortcut).foregroundStyle(dim)
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text(Self.ago(e.date)).font(Theme.small.monospacedDigit()).foregroundStyle(dim)
+                    }
                 }
             }
             .padding(.horizontal, 10)
@@ -81,24 +89,7 @@ struct ActivityPopover: View {
         }
         .buttonStyle(.plain)
         .onHover { if $0 { highlighted = e.id } }
-        .help("Go to \(e.title)")
-    }
-
-    private var filterField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-            TextField("", text: $filter, prompt: Text("Filter").foregroundStyle(Theme.faint))
-                .textFieldStyle(.plain)
-                .font(Theme.control)
-                .foregroundStyle(Theme.text)
-                .focused($filterFocused)
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-                .onSubmit { if let e = flat.first(where: { $0.id == highlighted }) ?? flat.first { open(e) } }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(Theme.filterField, in: RoundedRectangle(cornerRadius: 8))
+        .help("Go to \(e.title)" + (number.map { " (⌘\($0))" } ?? ""))
     }
 
     private func move(_ step: Int) {
@@ -115,6 +106,21 @@ struct ActivityPopover: View {
         if s < 3600 { return "\(s / 60)m" }
         if s < 86400 { return "\(s / 3600)h" }
         return "\(s / 86400)d"
+    }
+}
+
+/// A row's mark: its kind's badge, or a spinner for one still working.
+struct SectionBadge: View {
+    let section: ActivityCenter.Section
+
+    var body: some View {
+        switch section {
+        case .alert(let kind): KindBadge(kind: kind)
+        case .working:
+            WorkingSpinner(size: 12)
+                .frame(width: 22, height: 22)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 22 * 0.27, style: .continuous))
+        }
     }
 }
 

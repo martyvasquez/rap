@@ -10,13 +10,26 @@ final class ActivityCenter: ObservableObject {
 
     typealias Kind = Conversation.Alert
 
-    /// A notification with where it goes.
+    /// The dropdown's groups: the notifications, then what's still working.
+    enum Section: Hashable {
+        case alert(Kind)
+        case working
+
+        var title: String {
+            switch self {
+            case .alert(let kind): kind.title
+            case .working: "Working"
+            }
+        }
+    }
+
+    /// A row of the dropdown, with where it goes. `date`: when the
+    /// notification came, or when a working turn started.
     struct Entry: Identifiable {
-        let item: NotificationList.Item
+        let section: Section
+        let date: Date
         let place: Place
-        var id: UUID { item.pane }
-        var kind: Kind { item.kind }
-        var date: Date { item.date }
+        var id: UUID { place.paneID }
         var project: Project? { place.project }
         var tab: Tab? { place.tab }
         var pane: Pane? { place.pane }
@@ -29,6 +42,7 @@ final class ActivityCenter: ObservableObject {
         weak var project: Project?
         weak var tab: Tab?
         weak var pane: Pane?
+        let paneID: UUID
 
         /// Still there: its pane in its tab, its tab in its project.
         var isLive: Bool {
@@ -39,7 +53,7 @@ final class ActivityCenter: ObservableObject {
 
     @Published private(set) var list = NotificationList()
     private var places: [UUID: Place] = [:]
-    private var watched: [UUID: AnyCancellable] = [:]
+    private var watched: [UUID: [AnyCancellable]] = [:]
 
     /// Whether the pane is in front of you now: the active pane of the
     /// selected tab, in the key window, with Rap active. Set by AppDelegate.
@@ -47,12 +61,19 @@ final class ActivityCenter: ObservableObject {
 
     /// Listens to a conversation in a pane (Project.setContent).
     func watch(_ conversation: Conversation, in pane: Pane, of tab: Tab, project: Project) {
-        places[pane.id] = Place(project: project, tab: tab, pane: pane)
+        places[pane.id] = Place(project: project, tab: tab, pane: pane, paneID: pane.id)
         let id = pane.id
-        watched[id] = conversation.alerts.sink { [weak self] kind in
-            guard let self, self.places[id]?.isLive == true else { return }
-            if self.list.report(kind, pane: id, focused: self.isFocused(id)) { Sounds.play(kind) }
-        }
+        watched[id] = [
+            conversation.alerts.sink { [weak self] kind in
+                guard let self, self.places[id]?.isLive == true else { return }
+                if self.list.report(kind, pane: id, focused: self.isFocused(id)) { Sounds.play(kind) }
+            },
+            // Working comes and goes with the turn; a new turn makes the last one's news stale.
+            conversation.$phase.removeDuplicates().dropFirst().sink { [weak self] phase in
+                guard let self else { return }
+                if phase == .working { self.list.seen(id) } else { self.objectWillChange.send() }
+            },
+        ]
     }
 
     /// The pane was focused: its notification goes.
@@ -69,21 +90,36 @@ final class ActivityCenter: ObservableObject {
         list.keep(live)
     }
 
+    /// The notifications (not what's working): what the eye counts.
     var entries: [Entry] { list.items.compactMap(entry) }
 
     private func entry(_ item: NotificationList.Item) -> Entry? {
         guard let place = places[item.pane], place.isLive else { return nil }
-        return Entry(item: item, place: place)
+        return Entry(section: .alert(item.kind), date: item.date, place: place)
     }
 
-    /// For the dropdown: entries matching `filter`, most urgent kind first, newest first within it.
-    func groups(filter: String) -> [(kind: Kind, entries: [Entry])] {
-        let q = filter.trimmingCharacters(in: .whitespaces)
-        return list.grouped { item in
-            guard let e = entry(item) else { return false }
-            return q.isEmpty || e.title.localizedCaseInsensitiveContains(q) || (e.project?.name.localizedCaseInsensitiveContains(q) ?? false)
-        }
-        .map { ($0.kind, $0.items.compactMap(entry)) }
+    /// Conversations working now that have no notification (one asking you
+    /// is under Attention), longest running first.
+    var working: [Entry] {
+        let noted = Set(list.items.map(\.pane))
+        return places.values
+            .filter { !noted.contains($0.paneID) && $0.isLive && $0.pane?.conversation?.phase == .working }
+            .map { Entry(section: .working, date: $0.pane?.conversation?.turnStarted ?? Date(), place: $0) }
+            .sorted { $0.date < $1.date }
+    }
+
+    /// For the dropdown: the notifications, most urgent kind first and
+    /// newest first within it, then what's working.
+    var groups: [(section: Section, entries: [Entry])] {
+        let alerts = list.grouped { entry($0) != nil }.map { (Section.alert($0.kind), $0.items.compactMap(entry)) }
+        let busy = working
+        return busy.isEmpty ? alerts : alerts + [(.working, busy)]
+    }
+
+    /// The entry ⌘`n` goes to while the dropdown is open: the nth row, as listed.
+    func entry(number n: Int) -> Entry? {
+        let rows = groups.flatMap(\.entries)
+        return rows.indices.contains(n - 1) ? rows[n - 1] : nil
     }
 
     var count: Int { entries.count }

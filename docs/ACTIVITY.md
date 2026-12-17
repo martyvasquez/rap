@@ -26,8 +26,15 @@ working tabs, a sound per kind. Nothing else yet.
 - **The dropdown:** the eye in the title bar, left of Git, with the count
   beside it; ⌘J (View ▸ Notifications…). Grouped Attention, Error, Done;
   each row the kind's badge, the conversation's name, its project, how
-  long ago; the highlighted row filled blue; a Filter field at the bottom
-  (↑↓, ⏎). "No notifications" when empty.
+  long ago and its key; the highlighted row filled blue. No filter (2026-12-17:
+  not needed). While it's open, ⌘1…⌘9 go straight to the nth row's pane, as
+  in the project dropdown; ↑↓ and ⏎ too. "No notifications" when empty.
+- **Working** (2026-12-17), last in the dropdown: every conversation
+  running now, any project, longest running first, with how long it's been
+  going and a spinner. No sound, not in the eye's count, not cleared by
+  looking; it leaves when the turn ends (then Done, if you weren't looking).
+  One asking you shows under Attention instead. A new turn clears the
+  pane's old Done or Error. ⌘1…⌘9 number through it.
 - **Settings window** (Rap ▸ Settings…, ⌘,), one page: a sound for each
   kind (any system sound, or None; picking one plays it; ▶ to hear it) and
   a volume. Defaults: Glass (Done), Basso (Error), Ping (Attention), 60%.
