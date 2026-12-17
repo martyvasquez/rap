@@ -71,8 +71,10 @@ questions):
   progress pie.
 - Tests: the record rules, the alerts, the text cleaning (8). Checked in
   Rap Debug with `-RapDebugTerminalStatus` (working, then blocked, then
-  done, then OSC 9, written into a background terminal). Not yet seen with
-  a real `claude` or `codex` in a Rap terminal.
+  done, then OSC 9, written into a background terminal). Seen working by
+  hand with a real `claude` (Claude Code 2.1.351, app `claude-code`) and
+  `codex` (0.178.0) in a Rap terminal (2026-12-17): Working while they run,
+  then Done with its sound.
 
 ## The reference: Rex
 
