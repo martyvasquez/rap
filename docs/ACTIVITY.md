@@ -237,8 +237,21 @@ A6. A6 is independent of the rest and can come any time.
 
 ## Open questions
 
-- Does libghostty-vt hand Rap an OSC it doesn't handle itself (7501), or
-  does Rap need to read it before passing bytes on?
+- ~~Does libghostty-vt hand Rap an OSC it doesn't handle itself (7501), or
+  does Rap need to read it before passing bytes on?~~ **Neither (checked
+  2026-12-17 in the vendored build, commit 298f8ec):** libghostty-vt parses
+  them itself and calls back, as it does for OSC 133. `OPT_PROGRAM_STATUS`
+  gets each valid OSC 7501 report already decoded (state, kind, progress,
+  id, app, title, message; the base64 `msg` decoded, control characters
+  gone) and answers the capability query when it's installed, since Rap
+  sets `OPT_WRITE_PTY`. `OPT_DESKTOP_NOTIFICATION` gets OSC 9 and OSC 777
+  (title, body). `OPT_PROGRESS_REPORT` gets OSC 9;4 progress. The terminal
+  keeps no records: Rap keeps them, by the rules in the header (a report
+  replaces its record; `clear` removes it and its children; working and
+  blocked records go at a new prompt or when the program exits; done and
+  error stay until seen; at most 256). Its advice for text shown outside
+  the terminal: strip invisible formatting characters and say which
+  terminal it came from.
 - Notifications when Rap is active but the conversation isn't visible: on
   or off by default?
 - Should a finished turn you were watching count as seen even when Rap was
