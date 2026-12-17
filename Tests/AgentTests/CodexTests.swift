@@ -11,8 +11,12 @@ import Testing
     init() {
         transport.rpcAnswers = [
             "initialize": ["userAgent": "rap/0.178.0 (Mac OS; arm64)"],
-            "model/list": ["data": [["id": "gpt-5.6-luna", "displayName": "GPT-5.6 Luna", "description": "Small"],
-                                    ["id": "gpt-6.3-astra", "displayName": "GPT-6.3 Astra", "description": "Big"]]],
+            "model/list": ["data": [["id": "gpt-5.6-luna", "displayName": "GPT-5.6 Luna", "description": "Small",
+                                     "supportedReasoningEfforts": [["reasoningEffort": "low"], ["reasoningEffort": "medium"]],
+                                     "defaultReasoningEffort": "medium"],
+                                    ["id": "gpt-6.3-astra", "displayName": "GPT-6.3 Astra", "description": "Big", "isDefault": true,
+                                     "supportedReasoningEfforts": [["reasoningEffort": "low"], ["reasoningEffort": "ultra"]],
+                                     "defaultReasoningEffort": "low"]]],
             "thread/start": ["thread": ["id": "th-1"], "model": "gpt-5.6-luna", "approvalPolicy": "on-request",
                              "sandbox": ["type": "workspaceWrite"]],
             "turn/start": ["turn": ["id": "turn-1", "status": "inProgress"]],
@@ -72,9 +76,12 @@ import Testing
         await settle()
         let r = try #require(c.requests.first)
         #expect(r.permission.summary == "touch a.txt")
-        #expect(r.permission.choices.map(\.id) == ["accept", "decline", "cancel"])
-        c.respond(to: r, .choice("accept"))
-        #expect(transport.written.contains { ($0["id"] as? Int) == 7 && ($0["result"] as? JSONObject)?["decision"] as? String == "accept" })
+        #expect(r.permission.choices.map(\.id) == ["accept", "amend", "decline", "cancel"])
+        #expect(r.permission.choices[1].kind == .allowAlways)
+        c.respond(to: r, .choice("amend"))
+        // "Don't ask again" sends Codex's own amendment back as it was offered.
+        let answer = transport.written.first { ($0["id"] as? Int) == 7 }
+        #expect((answer?["result"] as? JSONObject)?["decision"] is JSONObject)
     }
 
     /// The mode and model go with every turn: thread/settings/update needs
@@ -116,7 +123,7 @@ import Testing
     }
 
     @Test func fileChangeChoicesWithoutAList() {
-        #expect(CodexProvider.choices(nil, forCommand: false).map(\.kind) == [.allowOnce, .allowAlways, .rejectOnce, .rejectAndStop])
+        #expect(CodexProvider.choices(nil, forCommand: false).choices.map(\.kind) == [.allowOnce, .allowAlways, .rejectOnce, .rejectAndStop])
     }
 
     /// A saved thread's turns (as thread/turns/list gives them, from a
@@ -171,5 +178,22 @@ import Testing
         #expect(c.phase == .idle)
         // The 429s were retried: a status line, never an error in the transcript.
         #expect(!c.items.contains { $0.kind == .error })
+    }
+
+    @Test func effortGoesWithTheTurnAndFollowsTheModel() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        #expect(c.currentModel?.value == "gpt-5.6-luna")   // the thread's model
+        #expect(c.effectiveEffort == "medium")             // its default
+        c.setEffort("low")
+        c.post("hi")
+        await settle()
+        let p = try #require(requests("turn/start").first?["params"] as? JSONObject)
+        #expect(p["effort"] as? String == "low")
+        // A model that doesn't take "low"? This one does; one that doesn't drops it.
+        c.setEffort("medium")
+        c.setModel("gpt-6.3-astra")
+        #expect(c.effort == nil && c.effectiveEffort == "low")
     }
 }

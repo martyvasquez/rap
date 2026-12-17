@@ -404,6 +404,7 @@ struct Composer: View {
                 if can(.remoteControl), conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
                 if can(.modes) { ModeMenu(conversation: conversation) }
                 ModelMenu(conversation: conversation)
+                if can(.effort), let m = conversation.currentModel, !m.efforts.isEmpty { EffortMenu(conversation: conversation, model: m) }
                 if can(.images) { Button(action: attach) {
                     Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(Theme.secondary)
                         .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -635,7 +636,9 @@ private struct ModelMenu: View {
 
     var body: some View {
         ChoiceMenuButton(title: "Model", width: 300) {
-            if conversation.models.isEmpty { return [MenuChoice(id: "starting", title: "Starting Claude Code…", enabled: false)] }
+            if conversation.models.isEmpty {
+                return [MenuChoice(id: "starting", title: "Starting \(conversation.provider.productName)…", enabled: false)]
+            }
             return conversation.models.map { m in
                 MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
                            checked: m.value == conversation.model || m.value == conversation.pickedModel) {
@@ -655,6 +658,44 @@ private struct ModelMenu: View {
         }
         .fixedSize()
         .help("Model")
+    }
+}
+
+/// Reasoning effort (Codex's), beside the model: the levels the model takes,
+/// its default marked. Applies from the next turn.
+private struct EffortMenu: View {
+    @ObservedObject var conversation: Conversation
+    let model: AgentInfo.Model
+
+    static func label(_ e: String) -> String {
+        switch e {
+        case "xhigh": "Extra high"
+        default: e.prefix(1).uppercased() + e.dropFirst()
+        }
+    }
+
+    var body: some View {
+        let current = conversation.effectiveEffort
+        ChoiceMenuButton(title: "Reasoning effort", width: 240) {
+            model.efforts.map { e in
+                MenuChoice(id: e, title: Self.label(e), detail: e == model.defaultEffort ? "\(model.name)’s default" : nil,
+                           checked: e == current) {
+                    conversation.setEffort(e == model.defaultEffort ? nil : e)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 11))
+                Text(current.map(Self.label) ?? "Effort")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .fixedSize()
+        .help("Reasoning effort (from the next turn)")
     }
 }
 

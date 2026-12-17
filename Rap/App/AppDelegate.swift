@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
         case "git":
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.current?.openGit() }
+        case "settings":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsWindow.shared.show(nil) }
         case "activity":
             // -RapDebugOpenDelay 30: after a prompt's reply has come.
             let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
@@ -199,7 +201,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let path = UserDefaults.standard.string(forKey: "RapDebugSnapshot") {
             let delay = UserDefaults.standard.double(forKey: "RapDebugSnapshotDelay")
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4)) {
-                let window = self.current?.window
+                // -RapDebugOpen settings: the Settings window.
+                let window = UserDefaults.standard.string(forKey: "RapDebugOpen") == "settings"
+                    ? NSApp.windows.first { $0.title == "Settings" } : self.current?.window
                 // -RapDebugSnapshotFrame YES: with the title bar (the window's frame view).
                 let frame = UserDefaults.standard.bool(forKey: "RapDebugSnapshotFrame")
                 let content = (window?.attachedSheet ?? window)?.contentView
@@ -422,6 +426,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func go(to entry: ActivityCenter.Entry, from controller: MainWindowController?) {
         guard entry.isLive, let project = entry.project, let tab = entry.tab, let pane = entry.pane else { return }
         go(to: pane, in: tab, of: project, from: controller)
+    }
+
+    /// Runs `command` in a new terminal tab of the front project (a fix from
+    /// Settings ▸ Agents, which checks again when it's next in front).
+    func runInTerminal(_ command: String) {
+        guard let w = current, let project = w.state.project else { return }
+        let tab = project.addTab()
+        project.openTerminal(in: tab)
+        guard let session = tab.terminal else { return }
+        _ = session.view   // start the shell
+        w.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            session.terminalView?.pty?.write(Data((command + "\n").utf8))
+        }
     }
 
     /// A macOS notification clicked: the pane it came from, if it's still open.

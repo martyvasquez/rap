@@ -17,6 +17,8 @@ final class CodexSession: AgentSession {
     private let translator: CodexTranslator
     /// Approvals waiting on the user, by request id (Codex's JSON-RPC id).
     private var pendingApprovals: [String: Any] = [:]
+    /// What each offered choice sends back, by request then choice id.
+    private var decisions: [String: [String: Any]] = [:]
     private var stopping = false
     private(set) var isRunning = false
 
@@ -31,6 +33,7 @@ final class CodexSession: AgentSession {
     /// needs Codex's experimental API).
     private var mode: String?
     private var model: String?
+    private var effort: String?
     /// File changes as they start, by item id: their approval asks about them.
     private var fileChanges: [String: [JSONObject]] = [:]
 
@@ -81,7 +84,9 @@ final class CodexSession: AgentSession {
             version: (hello["userAgent"] as? String).flatMap { $0.split(separator: "/").dropFirst().first.map { String($0.split(separator: " ").first ?? "") } },
             models: models.compactMap { m in
                 guard let id = m["id"] as? String ?? m["model"] as? String else { return nil }
-                return AgentInfo.Model(value: id, name: m["displayName"] as? String ?? id, detail: m["description"] as? String ?? "")
+                return AgentInfo.Model(value: id, name: m["displayName"] as? String ?? id, detail: m["description"] as? String ?? "",
+                                       efforts: (m["supportedReasoningEfforts"] as? [JSONObject] ?? []).compactMap { $0["reasoningEffort"] as? String },
+                                       defaultEffort: m["defaultReasoningEffort"] as? String, isDefault: m["isDefault"] as? Bool == true)
             },
             commands: [],
             permissionMode: current,
@@ -108,6 +113,7 @@ final class CodexSession: AgentSession {
                     self.turnStarting = true
                     var params: JSONObject = ["threadId": thread, "input": input]
                     if let model = self.model { params["model"] = model }
+                    if let effort = self.effort { params["effort"] = effort }
                     if let mode = self.mode, let m = CodexProvider.modeSettings[mode] {
                         params["approvalPolicy"] = m.approval
                         params["sandboxPolicy"] = m.sandbox
@@ -137,9 +143,10 @@ final class CodexSession: AgentSession {
 
     func respond(to request: PermissionRequest, with decision: PermissionDecision) {
         guard let rpcID = pendingApprovals.removeValue(forKey: request.id) else { return }
+        let offered = decisions.removeValue(forKey: request.id) ?? [:]
         let answer: Any
         switch decision {
-        case .choice(let id): answer = CodexProvider.decision(id)
+        case .choice(let id): answer = offered[id] ?? id
         case .allow: answer = "accept"
         case .deny(_, let interrupt): answer = interrupt ? "cancel" : "decline"
         }
@@ -149,6 +156,11 @@ final class CodexSession: AgentSession {
     /// Applies from the next turn.
     func setModel(_ model: String?) async throws {
         self.model = model
+    }
+
+    /// Applies from the next turn.
+    func setEffort(_ effort: String?) async throws {
+        self.effort = effort
     }
 
     /// Applies from the next turn (a turn running keeps the mode it started with).
@@ -236,7 +248,7 @@ final class CodexSession: AgentSession {
             let command = CodexTranslator.command(p)
             onEvent?(.permissionRequest(PermissionRequest(
                 id: key, kind: .execute, title: "Run this command?", summary: command, reason: p["reason"] as? String,
-                choices: CodexProvider.choices(p["availableDecisions"] as? [Any], forCommand: true))))
+                choices: offer(key, CodexProvider.choices(p["availableDecisions"] as? [Any], forCommand: true, command: command)))))
         case "item/fileChange/requestApproval":
             pendingApprovals[key] = rpcID
             let changes = (p["itemId"] as? String).flatMap { fileChanges[$0] } ?? []
@@ -247,11 +259,17 @@ final class CodexSession: AgentSession {
             onEvent?(.permissionRequest(PermissionRequest(
                 id: key, kind: .edit, title: paths.count == 1 ? "Make this change?" : "Make these changes?",
                 summary: paths.joined(separator: "\n"), diff: diff.isEmpty ? nil : diff, reason: p["reason"] as? String,
-                choices: CodexProvider.choices(nil, forCommand: false))))
+                choices: offer(key, CodexProvider.choices(nil, forCommand: false)))))
         default:
             // Not handled yet (questions, MCP elicitations, …): say so rather than hang.
             rpc.respond(to: rpcID, errorCode: -32601, message: "Rap doesn't handle \(method) yet.")
         }
+    }
+
+    /// Remembers what a request's choices send back; returns the choices.
+    private func offer(_ key: String, _ c: (choices: [PermissionChoice], decisions: [String: Any])) -> [PermissionChoice] {
+        decisions[key] = c.decisions
+        return c.choices
     }
 
     private func exited(_ status: Int32, _ stderr: String) {

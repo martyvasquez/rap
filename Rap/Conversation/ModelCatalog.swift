@@ -12,12 +12,19 @@ enum ModelCatalog {
     static func models(_ provider: String) -> [AgentInfo.Model] {
         (UserDefaults.standard.array(forKey: key(provider)) as? [[String: String]] ?? []).compactMap { m in
             guard let value = m["value"] else { return nil }
-            return .init(value: value, name: m["name"] ?? value, detail: m["detail"] ?? "")
+            return .init(value: value, name: m["name"] ?? value, detail: m["detail"] ?? "",
+                         efforts: (m["efforts"] ?? "").split(separator: ",").map(String.init),
+                         defaultEffort: m["defaultEffort"], isDefault: m["isDefault"] == "1")
         }
     }
 
     static func remember(_ models: [AgentInfo.Model], for provider: String) {
         guard !models.isEmpty else { return }
-        UserDefaults.standard.set(models.map { ["value": $0.value, "name": $0.name, "detail": $0.detail] }, forKey: key(provider))
+        UserDefaults.standard.set(models.map { m in
+            var d = ["value": m.value, "name": m.name, "detail": m.detail, "efforts": m.efforts.joined(separator: ","),
+                     "isDefault": m.isDefault ? "1" : "0"]
+            if let e = m.defaultEffort { d["defaultEffort"] = e }
+            return d
+        }, forKey: key(provider))
     }
 }

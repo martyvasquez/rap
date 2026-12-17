@@ -18,6 +18,8 @@ protocol AgentSession: AnyObject {
     func interrupt() async throws
     func respond(to request: PermissionRequest, with decision: PermissionDecision)
     func setModel(_ model: String?) async throws
+    /// Reasoning effort for the turns that follow; nil: the model's default.
+    func setEffort(_ effort: String?) async throws
     /// Returns the mode in effect, which isn't always the one asked for.
     func setPermissionMode(_ mode: String) async throws -> String?
     func stopTask(_ id: String) async throws
@@ -33,6 +35,10 @@ protocol AgentSession: AnyObject {
     /// exit isn't reported as an error.
     func prepareToQuit()
     var transport: AgentTransport { get }
+}
+
+extension AgentSession {
+    func setEffort(_ effort: String?) async throws {}
 }
 
 enum AgentSessions {
@@ -89,6 +95,11 @@ struct AgentInfo {
         var value: String
         var name: String
         var detail: String
+        /// Reasoning effort levels it takes (Codex's), least first; empty: none to choose.
+        var efforts: [String] = []
+        var defaultEffort: String?
+        /// The provider's default model.
+        var isDefault = false
     }
 
     struct Command: Equatable {

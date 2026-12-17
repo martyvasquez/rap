@@ -25,6 +25,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) { window = nil }
+
+    /// Back from fixing an agent in a terminal: check again.
+    func windowDidBecomeKey(_ notification: Notification) { AgentStatus.shared.refresh(fresh: true) }
 }
 
 struct NotificationSettings: View {
@@ -73,14 +76,19 @@ private struct AgentsSection: View {
         Section {
             ForEach(Providers.all, id: \.id) { p in
                 let state = status.state(p)
-                Toggle(isOn: Binding(get: { AgentStatus.isEnabled(p) }, set: { status.setEnabled(p, $0) })) {
-                    Text(p.productName)
-                    HStack(spacing: 5) {
-                        Circle().fill(state.isReady ? Color.green : state == .checking ? Color.gray : Color.orange)
-                            .frame(width: 6, height: 6)
-                        Text(state.words)
+                HStack {
+                    Toggle(isOn: Binding(get: { AgentStatus.isEnabled(p) }, set: { status.setEnabled(p, $0) })) {
+                        Text(p.productName)
+                        HStack(spacing: 5) {
+                            Circle().fill(state.isReady ? Color.green : state == .checking ? Color.gray : Color.orange)
+                                .frame(width: 6, height: 6)
+                            Text(state.words)
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
                     }
-                    .font(.caption).foregroundStyle(.secondary)
+                    if let fix = fix(p, state) {
+                        Button(fix.title, action: fix.run).controlSize(.small)
+                    }
                 }
             }
             Picker("New conversations use", selection: Binding(get: { status.defaultProvider.id },
@@ -94,6 +102,26 @@ private struct AgentsSection: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { status.refresh() }
+    }
+
+    /// What would make it ready: install, update or sign in, in a Rap
+    /// terminal (or the install page); checked again afterwards.
+    private func fix(_ p: Provider, _ state: AgentStatus.State) -> (title: String, run: () -> Void)? {
+        let c = p.check
+        func terminal(_ command: String) -> () -> Void {
+            { AppDelegate.shared.runInTerminal(command) }
+        }
+        switch state {
+        case .missing, .tooOld:
+            let verb = state == .missing ? "Install" : "Update"
+            if let command = c.installCommand { return ("\(verb)…", terminal(command)) }
+            if let page = c.installPage { return ("\(verb)…", { NSWorkspace.shared.open(page) }) }
+            return nil
+        case .signedOut:
+            return c.signInCommand.map { ("Sign In…", terminal($0)) }
+        default:
+            return nil
+        }
     }
 }
 
@@ -135,9 +163,9 @@ private struct SoundRow: View {
 extension Conversation.Alert {
     var explanation: String {
         switch self {
-        case .done: "Claude finished a turn."
-        case .error: "A turn ended with an error, or Claude Code stopped."
-        case .attention: "Claude asks for permission or a choice."
+        case .done: "An agent finished a turn."
+        case .error: "A turn ended with an error, or the agent stopped."
+        case .attention: "An agent asks for permission or a choice."
         }
     }
 }

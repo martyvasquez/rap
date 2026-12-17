@@ -110,6 +110,8 @@ final class Conversation: ObservableObject, Identifiable {
 
     /// The model chosen in this tab's menu; survives restarts and relaunch.
     internal(set) var pickedModel: String?
+    /// The reasoning effort chosen in this tab (nil: the model's default); saved with it.
+    @Published internal(set) var effort: String?
 
     private let makeSession: SessionFactory
     internal var session: AgentSession?
@@ -136,13 +138,14 @@ final class Conversation: ObservableObject, Identifiable {
     internal var tools: [String: ConversationItem] = [:]
     internal var informational: [String: ConversationItem] = [:]
 
-    init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, title: String? = nil,
+    init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, effort: String? = nil, title: String? = nil,
          forkSource: ForkSource? = nil, provider: Provider = Providers.claude, makeSession: SessionFactory? = nil) {
         self.id = id
         self.cwd = cwd
         self.provider = provider
         self.sessionID = sessionID
         self.pickedModel = pickedModel
+        self.effort = effort
         self.title = title
         self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
         models = ModelCatalog.models(provider.id)
@@ -328,9 +331,29 @@ final class Conversation: ObservableObject, Identifiable {
         session?.respond(to: request.permission, with: decision)
     }
 
+    /// The model in use, as listed (the provider's default before one is known).
+    var currentModel: AgentInfo.Model? {
+        let id = model ?? pickedModel
+        return models.first { $0.value == id } ?? (id == nil ? models.first(where: \.isDefault) : nil)
+    }
+
+    /// The effort in force: the chosen one, else the model's default.
+    var effectiveEffort: String? { effort ?? currentModel?.defaultEffort }
+
+    /// For the turns that follow. A level the model doesn't take falls back to its default.
+    func setEffort(_ value: String?) {
+        effort = value
+        guard let session, isReady else { return }  // applied when it starts
+        Task { [weak self] in
+            do { try await session.setEffort(value) } catch { self?.append(.error, error.localizedDescription) }
+        }
+    }
+
     func setModel(_ value: String) {
         model = value
         pickedModel = value
+        // Another model may not take the effort chosen for this one.
+        if let e = effort, let m = currentModel, !m.efforts.isEmpty, !m.efforts.contains(e) { setEffort(nil) }
         guard let session, isReady else { return }  // applied when it starts
         Task { [weak self] in
             do { try await session.setModel(value) } catch { self?.append(.error, error.localizedDescription) }
@@ -432,6 +455,7 @@ final class Conversation: ObservableObject, Identifiable {
                 try? await session.setModel(picked)
                 model = picked
             }
+            if let effort { try? await session.setEffort(effort) }
             if let mode = pendingMode {
                 pendingMode = nil
                 if mode != permissionMode || info.permissionMode == nil {

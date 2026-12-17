@@ -35,6 +35,11 @@ struct ProviderCheck: Sendable {
     var signInArguments: [String]
     /// The sign-in command's output: signed in, signed out, or nil (unknown).
     var signedIn: @Sendable (String) -> Bool?
+    /// To fix what's wrong, in a terminal: install or update, then sign in.
+    var installCommand: String? = nil
+    var signInCommand: String? = nil
+    /// Where to read how to install it, when there's no one-line install.
+    var installPage: URL? = nil
 }
 
 
@@ -65,6 +70,8 @@ struct AgentCapabilities: OptionSet {
     static let stoppableTasks = AgentCapabilities(rawValue: 1 << 12)
     /// The agent keeps a name for the session (renaming tells it).
     static let rename = AgentCapabilities(rawValue: 1 << 13)
+    /// A reasoning effort to choose per model.
+    static let effort = AgentCapabilities(rawValue: 1 << 14)
 
     var canFork: Bool { !isDisjoint(with: [.forkAtReply, .forkAtTurnEnd]) }
 }
@@ -121,12 +128,13 @@ final class ClaudeProvider: Provider {
     func history(sessionID: String, upTo: String?) -> AgentHistory? { ClaudeHistory.read(sessionID, upTo: upTo) }
 
     let check = ProviderCheck(binary: "claude", extraDirectories: ["\(NSHomeDirectory())/.claude/local"],
-                              minimumVersion: "2.1.348", signInArguments: ["auth", "status", "--json"]) { text in
+                              minimumVersion: "2.1.348", signInArguments: ["auth", "status", "--json"],
+                              signedIn: { text in
         // `claude auth status --json`: local, no network.
         guard let start = text.firstIndex(of: "{"),
               let json = try? JSONSerialization.jsonObject(with: Data(text[start...].utf8)) as? [String: Any] else { return nil }
         return json["loggedIn"] as? Bool
-    }
+    }, installCommand: "curl -fsSL https://claude.ai/install.sh | bash", signInCommand: "claude auth login")
 }
 
 /// OpenAI's Codex, driven through `codex app-server` (`CodexSession`).
@@ -136,7 +144,7 @@ final class CodexProvider: Provider {
     let id = "codex"
     let agentName = "Codex"
     let productName = "Codex"
-    let capabilities: AgentCapabilities = [.modelSwitch, .modes, .forkAtTurnEnd, .images, .contextUsage, .rename]
+    let capabilities: AgentCapabilities = [.modelSwitch, .modes, .forkAtTurnEnd, .images, .contextUsage, .rename, .effort]
     let modes: [AgentMode] = [
         AgentMode(id: "untrusted", name: "Ask first", detail: "Asks before anything but reading"),
         AgentMode(id: "auto", name: "Auto", detail: "Works in this folder; asks to go further", color: 0x0A84FF),
@@ -169,28 +177,37 @@ final class CodexProvider: Provider {
         }
     }
 
-    /// The answers to offer, from Codex's own list when it gives one.
-    static func choices(_ available: [Any]?, forCommand: Bool) -> [PermissionChoice] {
-        let ids = (available ?? ["accept", "acceptForSession", "decline", "cancel"]).compactMap { $0 as? String }
-        var list = ids.compactMap { id -> PermissionChoice? in
-            switch id {
-            case "accept": PermissionChoice(id: id, label: "Yes", kind: .allowOnce)
-            case "acceptForSession": PermissionChoice(id: id, label: forCommand ? "Yes, and don’t ask again this session" : "Yes, and don’t ask again for these files", kind: .allowAlways)
-            case "decline": PermissionChoice(id: id, label: "No, and tell Codex what to do instead", kind: .rejectOnce)
-            case "cancel": PermissionChoice(id: id, label: "No, and stop", kind: .rejectAndStop)
-            default: nil
+    /// The answers to offer, from Codex's own list when it gives one, each
+    /// with what it sends back (`decisions`, by choice id).
+    static func choices(_ available: [Any]?, forCommand: Bool, command: String? = nil)
+        -> (choices: [PermissionChoice], decisions: [String: Any]) {
+        var list: [PermissionChoice] = []
+        var decisions: [String: Any] = [:]
+        for d in available ?? ["accept", "acceptForSession", "decline", "cancel"] {
+            if let id = d as? String {
+                let choice: PermissionChoice? = switch id {
+                case "accept": PermissionChoice(id: id, label: "Yes", kind: .allowOnce)
+                case "acceptForSession": PermissionChoice(id: id, label: forCommand ? "Yes, and don’t ask again this session" : "Yes, and don’t ask again for these files", kind: .allowAlways)
+                case "decline": PermissionChoice(id: id, label: "No", kind: .rejectOnce)
+                case "cancel": PermissionChoice(id: id, label: "No, and stop", kind: .rejectAndStop)
+                default: nil
+                }
+                if let choice { list.append(choice); decisions[id] = id }
+            } else if let o = d as? JSONObject, let amendment = o["acceptWithExecpolicyAmendment"] {
+                // Allow this command from now on (Codex adds it to its exec policy).
+                let words = ((amendment as? JSONObject)?["execpolicy_amendment"] as? [String])?.joined(separator: " ") ?? command ?? "this command"
+                list.append(PermissionChoice(id: "amend", label: "Yes, and don’t ask again for “\(words)”", kind: .allowAlways))
+                decisions["amend"] = o
             }
         }
         // Codex may leave decline out of its list (0.178 did); it still takes it.
         if !list.contains(where: { $0.kind == .rejectOnce }) {
             let at = list.firstIndex { $0.kind == .rejectAndStop } ?? list.count
             list.insert(PermissionChoice(id: "decline", label: "No", kind: .rejectOnce), at: at)
+            decisions["decline"] = "decline"
         }
-        return list
+        return (list, decisions)
     }
-
-    /// A choice's answer as Codex takes it.
-    static func decision(_ id: String) -> Any { id }
 
     func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession {
         let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
@@ -206,11 +223,12 @@ final class CodexProvider: Provider {
     }
 
     /// 0.178.0 passed the P2 gate. `codex login status` prints on stderr.
-    let check = ProviderCheck(binary: "codex", minimumVersion: "0.178.0", signInArguments: ["login", "status"]) { text in
+    let check = ProviderCheck(binary: "codex", minimumVersion: "0.178.0", signInArguments: ["login", "status"],
+                              signedIn: { text in
         if text.contains("Not logged in") { return false }
         if text.contains("Logged in") { return true }
         return nil
-    }
+    }, signInCommand: "codex login", installPage: URL(string: "https://github.com/openai/codex"))
 }
 
 /// A saved conversation's provider that this build of Rap doesn't know
