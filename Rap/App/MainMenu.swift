@@ -2,10 +2,11 @@ import AppKit
 
 enum MainMenu {
     /// Check for Updates… (only where Rap updates itself, not Rap Debug; see
-    /// Updater) and Check Claude Setup….
+    /// Updater) and Check Agent Setup… (Settings ▸ Agents: every agent's
+    /// state, with its fix).
     private static func updateItems() -> [NSMenuItem] {
-        let setup = NSMenuItem(title: "Check Claude Setup…", action: #selector(ClaudeSetupMenu.show(_:)), keyEquivalent: "")
-        setup.target = ClaudeSetupMenu.shared
+        let setup = NSMenuItem(title: "Check Agent Setup…", action: #selector(SettingsWindow.showAgents(_:)), keyEquivalent: "")
+        setup.target = SettingsWindow.shared
         guard Updater.isAvailable else { return [setup] }
         let update = NSMenuItem(title: "Check for Updates…", action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
         update.target = Updater.shared

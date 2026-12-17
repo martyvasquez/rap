@@ -10,7 +10,8 @@ import SwiftUI
 /// Otherwise a sheet covers the window until it's fixed: Fix in Terminal runs
 /// the missing steps in a terminal inside the sheet, checks again when they
 /// finish, and the sheet closes itself once everything passes. There's no way
-/// to skip it; Quit Rap is the other way out. Rap ▸ Check Claude Setup… shows
+/// to skip it; Quit Rap is the other way out. (Rap ▸ Check Agent Setup… now
+/// opens Settings ▸ Agents, covering every agent.) Rap ▸ Check Claude Setup… showed
 /// it any time.
 @MainActor
 final class ClaudeSetup: ObservableObject {

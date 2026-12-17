@@ -24,6 +24,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Rap ▸ Check Agent Setup…: Settings, where Agents is at the top, checked afresh.
+    @objc func showAgents(_ sender: Any?) {
+        show(sender)
+        AgentStatus.shared.refresh(fresh: true)
+    }
+
     func windowWillClose(_ notification: Notification) { window = nil }
 
     /// Back from fixing an agent in a terminal: check again.
