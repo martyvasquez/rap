@@ -156,7 +156,7 @@ private struct AgentsSection: View {
                     }
                 }
             }
-            ForEach(Providers.all.filter { status.usable($0) }.map { ("mode-" + $0.id, $0) }, id: \.0) { _, p in
+            ForEach(Providers.all.filter { status.usable($0) && $0.canSetDefaultMode }.map { ("mode-" + $0.id, $0) }, id: \.0) { _, p in
                 DefaultModeRow(provider: p)
             }
         } footer: {

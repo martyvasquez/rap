@@ -18,6 +18,10 @@ extension Conversation {
             status = s
         case .backgroundTasks(let tasks):
             backgroundTasks = tasks.map { BackgroundTask(id: $0.id, description: $0.description) }
+        case .commands(let list):
+            commands = list
+        case .mode(let m):
+            noteModeChange(m)
         case .suggestion(let text):
             // Shown once it's idle; not if a prompt is already on its way.
             guard live, waitingPrompts.isEmpty, pendingPrompts.isEmpty else { return }
