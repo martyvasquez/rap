@@ -532,5 +532,6 @@ to Gemini's.)
   binary, so it fits the same shape. The schema can be generated with
   `codex app-server generate-json-schema --experimental --out <dir>`.
   Plan mode, user questions and dynamic tools are experimental there.
-  Not before the Claude client is solid.
+  Not before the Claude client is solid. Planned in
+  [`docs/CODEX.md`](docs/CODEX.md) (2026-12-16, not started).
 - **Name**: settled as Rap (2026-12-16).
