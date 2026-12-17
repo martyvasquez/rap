@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
         installKeyMonitor()
+        SystemNotifications.shared.start()
         ActivityCenter.shared.isFocused = { [weak self] pane in
             self?.windows.contains { $0.focusedPaneID == pane } ?? false
         }
@@ -136,6 +137,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     tab.conversation?.phase = .working
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { w.openActivity() }
+            }
+        }
+        // -RapDebugTerminalStatus YES: a background terminal tab whose
+        // "program" reports working, then blocked, then done (OSC 7501),
+        // and asks for a notification (OSC 9), a few seconds apart; logs
+        // what the terminal and the dropdown make of it.
+        if UserDefaults.standard.bool(forKey: "RapDebugTerminalStatus") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let w = self.current, let project = w.state.project else { return }
+                let tab = project.addTab(select: false)
+                project.openTerminal(in: tab)
+                guard let session = tab.terminal else { return }
+                _ = session.view  // start it, though it isn't shown
+                let steps: [(Double, String)] = [
+                    (1, "\u{1B}]7501;state=working:app=test:msg=V29ya2luZw==\u{07}"),
+                    (4, "\u{1B}]7501;state=blocked:kind=permission:app=test:msg=QXBwbHk/\u{07}"),
+                    (7, "\u{1B}]7501;state=done:app=test:msg=QWxsIGRvbmU=\u{07}"),
+                    (8, "\u{1B}]9;Build finished in Terminal\u{07}"),
+                ]
+                for (t, seq) in steps {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                        session.terminalView?.vt.writeLocal(seq)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            let c = ActivityCenter.shared
+                            NSLog("RapTerminalStatus summary=%@ line=%@ working=%@ entries=%@", String(describing: session.status.summary),
+                                  session.statusLine ?? "-", c.working.map(\.title).joined(separator: ","),
+                                  c.entries.map { "\($0.section):\($0.title)" }.joined(separator: ","))
+                        }
+                    }
+                }
             }
         }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
@@ -381,6 +412,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// this one), its tab, its pane. Looking at it clears it.
     func go(to entry: ActivityCenter.Entry, from controller: MainWindowController?) {
         guard entry.isLive, let project = entry.project, let tab = entry.tab, let pane = entry.pane else { return }
+        go(to: pane, in: tab, of: project, from: controller)
+    }
+
+    /// A macOS notification clicked: the pane it came from, if it's still open.
+    func go(toPane id: UUID) {
+        for project in store.projects {
+            for tab in project.tabs {
+                if let pane = tab.pane(id) { go(to: pane, in: tab, of: project, from: nil); return }
+            }
+        }
+    }
+
+    private func go(to pane: Pane, in tab: Tab, of project: Project, from controller: MainWindowController?) {
         open(project, in: controller ?? current)
         project.select(tab)
         project.focus(pane, in: tab)

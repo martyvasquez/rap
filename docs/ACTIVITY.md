@@ -45,6 +45,35 @@ working tabs, a sound per kind. Nothing else yet.
 - Not in this round: OSC 7501 for programs in terminals (next phase), macOS
   notifications, the Dock badge, Rex's other settings.
 
+## Built: terminals (2026-12-17, branch `terminal-activity`)
+
+A6 and terminal notifications, on libghostty-vt's own callbacks (see Open
+questions):
+
+- **OSC 7501:** each terminal keeps its program's records
+  (`ProgramStatus`, by the header's rules: a report replaces its record,
+  `clear` takes it and its children, working and blocked go at a new prompt
+  or when the program exits, done and error stay until you look, at most
+  256). Their most urgent state (blocked, error, done, working) feeds what
+  conversations already have: the spinner on the tab and the pane header,
+  the dropdown (Working; Attention, Error, Done with the kind's sound), and
+  clearing when you look. The row reads the terminal's name, then the
+  project and what the program says ("claude-code · Waiting for
+  approval"), cleaned of invisible formatting characters. libghostty-vt
+  answers programs asking whether Rap understands OSC 7501.
+- **OSC 9 and OSC 777:** a macOS notification, when the terminal isn't in
+  front of you, titled with the terminal's name and project (so a program
+  can't pass for another), the program's title under it; clicking it goes
+  to the terminal. At most one every 2 s per terminal. macOS asks for
+  permission the first time. Settings ▸ Terminal notifications turns it
+  off (on by default).
+- Not done: OSC 9;4 progress (libghostty-vt reports it too), and a
+  progress pie.
+- Tests: the record rules, the alerts, the text cleaning (8). Checked in
+  Rap Debug with `-RapDebugTerminalStatus` (working, then blocked, then
+  done, then OSC 9, written into a background terminal). Not yet seen with
+  a real `claude` or `codex` in a Rap terminal.
+
 ## The reference: Rex
 
 Rex 1.0.1 (installed in `/Applications`, docs at

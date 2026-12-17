@@ -24,6 +24,12 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Obser
     private(set) var isAwaitingInput = false
     /// Rap started this shell with its shell integration (zsh, fish).
     private(set) var hasShellIntegration = false
+    /// What a program in it says it's doing (OSC 7501), and a prompt
+    /// starting (OSC 133): on the main thread.
+    var onProgramStatus: ((ProgramStatus.Report) -> Void)?
+    var onPromptStart: (() -> Void)?
+    /// A notification a program asked for (OSC 9, OSC 777): title, body.
+    var onDesktopNotification: ((String, String) -> Void)?
     /// Scrollback changed: (total rows, first visible row, visible rows).
     var onScrollbar: ((GhosttyTerminalScrollbar) -> Void)?
 
@@ -59,11 +65,18 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation, Obser
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch kind {
+                case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START: self.onPromptStart?()
                 case GHOSTTY_SEMANTIC_PROMPT_INPUT_START: self.isAwaitingInput = true
                 case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START, GHOSTTY_SEMANTIC_PROMPT_COMMAND_END: self.isAwaitingInput = false
                 default: break
                 }
             }
+        }
+        vt.onProgramStatus = { [weak self] report in
+            DispatchQueue.main.async { self?.onProgramStatus?(report) }
+        }
+        vt.onDesktopNotification = { [weak self] title, body in
+            DispatchQueue.main.async { self?.onDesktopNotification?(title, body) }
         }
         start(cwd: cwd, command: command, shell: shell)
     }

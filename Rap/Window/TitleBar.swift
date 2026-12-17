@@ -157,7 +157,7 @@ struct TabButton: View {
                 RenameField(editing: $renaming, initial: name, font: Theme.control, commit: rename)
             } else if let custom = tab.customName {
                 HStack(spacing: 6) {
-                    if tab.hasWorkingConversation {
+                    if tab.isWorking {
                         WorkingSpinner()
                     } else if tab.terminal != nil {
                         PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: 12, height: 12)
@@ -222,17 +222,17 @@ struct TabButton: View {
             switch tab.content {
             case .new:
                 HStack(spacing: 6) {
-                    if tab.hasWorkingConversation { WorkingSpinner() }
+                    if tab.isWorking { WorkingSpinner() }
                     Text("New Tab").font(Theme.control).foregroundStyle(selected ? Theme.text : Theme.secondary)
                 }
             case .terminal(let session):
                 TerminalTabLabel(session: session, selected: selected, name: tab.activePane.terminalName,
-                                 working: tab.hasWorkingConversation)
+                                 working: tab.isWorking)
             case .conversation(let conversation):
-                ConversationTabLabel(conversation: conversation, selected: selected, working: tab.hasWorkingConversation)
+                ConversationTabLabel(conversation: conversation, selected: selected, working: tab.isWorking)
             case .diff(let path):
                 HStack(spacing: 6) {
-                    if tab.hasWorkingConversation { WorkingSpinner() } else { Text("±").font(Theme.codeControl) }
+                    if tab.isWorking { WorkingSpinner() } else { Text("±").font(Theme.codeControl) }
                     Text((path as NSString).lastPathComponent).font(Theme.codeControl)
                 }
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)

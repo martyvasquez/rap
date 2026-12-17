@@ -29,6 +29,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
 struct NotificationSettings: View {
     @AppStorage(Sounds.volumeKey) private var volume = Sounds.defaultVolume
+    @AppStorage(SystemNotifications.enabledKey) private var terminalNotifications = true
 
     var body: some View {
         Form {
@@ -37,7 +38,7 @@ struct NotificationSettings: View {
             } header: {
                 Text("Sounds")
             } footer: {
-                Text("Played when a conversation you aren't looking at finishes, fails or needs you. It also shows in the notifications dropdown (the eye in the title bar) until you go to it.")
+                Text("Played when a conversation you aren't looking at finishes, fails or needs you, or a program in a terminal says so (Claude Code and Codex do). It also shows in the notifications dropdown (the eye in the title bar) until you go to it.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
@@ -47,6 +48,12 @@ struct NotificationSettings: View {
                     Image(systemName: "speaker.fill").foregroundStyle(.secondary)
                     Slider(value: $volume, in: 0...1).frame(width: 180)
                     Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Toggle(isOn: $terminalNotifications) {
+                    Text("Terminal notifications")
+                    Text("Let programs send macOS notifications with OSC 9 or OSC 777.")
                 }
             }
         }

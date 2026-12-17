@@ -34,7 +34,12 @@ final class ActivityCenter: ObservableObject {
         var tab: Tab? { place.tab }
         var pane: Pane? { place.pane }
         var isLive: Bool { place.isLive }
-        var title: String { pane?.conversation?.displayTitle ?? "Conversation" }
+        var title: String {
+            if let c = pane?.conversation { return c.displayTitle }
+            return pane?.terminalName ?? "Terminal"
+        }
+        /// A terminal's program and what it says, for the second line.
+        var detail: String? { pane?.terminal?.statusLine }
     }
 
     /// Where a pane is.
@@ -76,9 +81,27 @@ final class ActivityCenter: ObservableObject {
         ]
     }
 
-    /// The pane was focused: its notification goes.
+    /// Listens to what a program in a terminal pane reports (OSC 7501).
+    func watch(_ session: TerminalSession, in pane: Pane, of tab: Tab, project: Project) {
+        places[pane.id] = Place(project: project, tab: tab, pane: pane, paneID: pane.id)
+        let id = pane.id
+        watched[id] = [
+            session.alerts.sink { [weak self] kind in
+                guard let self, self.places[id]?.isLive == true else { return }
+                if self.list.report(kind, pane: id, focused: self.isFocused(id)) { Sounds.play(kind) }
+            },
+            session.$status.map(\.summary).removeDuplicates().dropFirst().sink { [weak self] summary in
+                guard let self else { return }
+                if summary == .working { self.list.seen(id) } else { self.objectWillChange.send() }
+            },
+        ]
+    }
+
+    /// The pane was focused: its notification goes (and a terminal's done
+    /// and error records, which have now been seen).
     func seen(_ pane: UUID) {
         if list.items.contains(where: { $0.pane == pane }) { list.seen(pane) }
+        places[pane]?.pane?.terminal?.statusSeen()
     }
 
     /// Forgets panes and tabs that closed.
@@ -98,13 +121,16 @@ final class ActivityCenter: ObservableObject {
         return Entry(section: .alert(item.kind), date: item.date, place: place)
     }
 
-    /// Conversations working now that have no notification (one asking you
-    /// is under Attention), longest running first.
+    /// Conversations and terminal programs working now that have no
+    /// notification (one asking you is under Attention), longest running first.
     var working: [Entry] {
         let noted = Set(list.items.map(\.pane))
         return places.values
-            .filter { !noted.contains($0.paneID) && $0.isLive && $0.pane?.conversation?.phase == .working }
-            .map { Entry(section: .working, date: $0.pane?.conversation?.turnStarted ?? Date(), place: $0) }
+            .filter { !noted.contains($0.paneID) && $0.isLive && $0.pane?.isWorking == true }
+            .map { p in
+                let since = p.pane?.conversation?.turnStarted ?? p.pane?.terminal?.workingSince
+                return Entry(section: .working, date: since ?? Date(), place: p)
+            }
             .sorted { $0.date < $1.date }
     }
 

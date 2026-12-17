@@ -499,8 +499,12 @@ struct PaneTitle: View {
         var name: String? = nil
         var body: some View {
             HStack(spacing: 7) {
-                PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    .frame(width: 13, height: 13).foregroundStyle(Theme.secondary)
+                if session.isWorking {
+                    WorkingSpinner(size: 12).frame(width: 13, height: 13)
+                } else {
+                    PromptGlyph().stroke(style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 13, height: 13).foregroundStyle(Theme.secondary)
+                }
                 Text(name ?? "Terminal").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(bright ? Theme.text : Theme.secondary)
                 Text((session.directory as NSString).abbreviatingWithTildeInPath).font(.system(size: 13))
