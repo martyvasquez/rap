@@ -35,6 +35,8 @@ final class Conversation: ObservableObject, Identifiable {
 
     let id: UUID
     let cwd: String
+    /// The agent it runs on (docs/PROVIDERS.md); one per conversation.
+    let provider: Provider
 
     @Published internal(set) var items: [ConversationItem] = []
     @Published internal(set) var phase: Phase = .idle
@@ -45,9 +47,10 @@ final class Conversation: ObservableObject, Identifiable {
     @Published internal(set) var models: [AgentInfo.Model] = []
     @Published internal(set) var commands: [AgentInfo.Command] = []
     @Published internal(set) var permissionMode = "default"
-    /// Auto mode is offered once it's known to work (the user's default, or
-    /// Claude Code switched to it), as the CLI does.
-    @Published internal(set) var autoModeAvailable = false
+    /// Modes offered only once the session shows they work (Claude's auto:
+    /// the user's default, or Claude Code switched to it), as the CLI does.
+    @Published internal(set) var offeredModes: Set<String> = []
+    var autoModeAvailable: Bool { offeredModes.contains("auto") }
     /// A transient status line ("Compacting conversation…", "Retrying…").
     @Published internal(set) var status: String?
     /// Claude Code's name for the session (/rename, or its own).
@@ -136,18 +139,19 @@ final class Conversation: ObservableObject, Identifiable {
     internal var informational: [String: ConversationItem] = [:]
 
     init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, title: String? = nil,
-         forkSource: ForkSource? = nil, makeSession: @escaping SessionFactory = Conversation.claudeCode) {
+         forkSource: ForkSource? = nil, provider: Provider = Providers.claude, makeSession: SessionFactory? = nil) {
         self.id = id
         self.cwd = cwd
+        self.provider = provider
         self.sessionID = sessionID
         self.pickedModel = pickedModel
         self.title = title
-        self.makeSession = makeSession
+        self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
         models = ModelCatalog.models
         // Until Claude Code says, the mode it will start in, from the settings files.
         if let mode = Self.configuredDefaultMode(cwd: cwd) {
             permissionMode = mode
-            if mode == "auto" { autoModeAvailable = true }
+            noteOffered(mode)
         }
         if let sessionID {
             loadHistory(sessionID)
@@ -158,11 +162,18 @@ final class Conversation: ObservableObject, Identifiable {
         }
     }
 
-    /// Claude Code, as installed.
-    static let claudeCode: SessionFactory = { cwd, launch in
-        let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
-        guard let claude = env.claude else { throw AgentError.notInstalled }
-        return ClaudeCodeSession(claude: claude, cwd: cwd, launch: launch, environment: env.variables)
+    /// The permission modes in the menu: the provider's, less those not offered yet.
+    var menuModes: [AgentMode] {
+        provider.modes.filter { !$0.whenOffered || offeredModes.contains($0.id) }
+    }
+
+    /// A mode as the menu names it (an unknown one by its id).
+    func mode(_ id: String) -> AgentMode {
+        provider.modes.first { $0.id == id } ?? AgentMode(id: id, name: id, detail: "")
+    }
+
+    private func noteOffered(_ mode: String) {
+        if provider.modes.contains(where: { $0.id == mode && $0.whenOffered }) { offeredModes.insert(mode) }
     }
 
     /// How the agent starts: resumed, or (a fork not started yet) forked.
@@ -348,12 +359,12 @@ final class Conversation: ObservableObject, Identifiable {
 
     internal func noteModeChange(_ mode: String) {
         permissionMode = mode
-        if mode == "auto" { autoModeAvailable = true }
+        noteOffered(mode)
     }
 
     /// Like Shift-Tab in the CLI.
     func cyclePermissionMode() {
-        let modes = ["default", "acceptEdits", "plan"] + (autoModeAvailable ? ["auto"] : [])
+        let modes = menuModes.filter(\.cycles).map(\.id)
         let i = modes.firstIndex(of: permissionMode) ?? -1
         setPermissionMode(modes[(i + 1) % modes.count])
     }

@@ -214,9 +214,13 @@ talks** (an adapter).
   status, usage, title, suggestion, background tasks, request, exited).
   `MessageReader` becomes the Claude adapter's translator; `Conversation`
   reads only neutral events.
-- **Model ids namespaced** (`claude:opus`, `codex:gpt-6.3-astra`);
-  `ModelCatalog` keyed by provider.
-- **Saved tabs record the provider** (old saves: `claude`).
+- **Model ids stay the provider's own.** A tab is one provider, so its
+  saved model needs no prefix; `ModelCatalog` is keyed by provider, and the
+  cross-provider menu (P4) groups by provider.
+- **Saved tabs record the provider** (old saves: `claude`). A saved
+  provider this build doesn't know (written by a newer Rap) falls back to
+  Claude Code for now; once there are several, it should open as a notice
+  instead of resuming another agent's session id in Claude.
 
 ### Three kinds of adapter
 
@@ -302,7 +306,9 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
 ## Proposed order
 
 - **P0. This inventory** (done when agreed).
-- **P1. Neutral layer, Claude only:** `Provider`, capabilities, neutral
+- **P1. Neutral layer, Claude only** (in progress: the slash menu and
+  context usage, and `Provider` with capabilities and modes, are built;
+  neutral events next): `Provider`, capabilities, neutral
   events, namespaced models, the provider in saved tabs. Nothing visible
   changes; **pass: every Claude row still passes, all replays green.**
   Also build the two half-done Claude features (slash commands, context

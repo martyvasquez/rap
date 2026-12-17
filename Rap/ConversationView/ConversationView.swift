@@ -129,7 +129,7 @@ struct ConversationView: View {
         .background(Theme.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
-        .environment(\.forkAction, fork)
+        .environment(\.forkAction, conversation.provider.capabilities.canFork ? fork : nil)
         .environment(\.fileRoot, conversation.cwd)
         .environment(\.selectionGroup, ObjectIdentifier(conversation))
     }
@@ -180,6 +180,7 @@ private struct StatusLine: View {
                     Menu {
                         ForEach(conversation.backgroundTasks) { t in
                             Button("Stop “\(t.description)”") { conversation.stopTask(t.id) }
+                                .disabled(!conversation.provider.capabilities.contains(.stoppableTasks))
                         }
                     } label: {
                         Text("\(conversation.backgroundTasks.count) in background")
@@ -212,7 +213,7 @@ private struct StatusLine: View {
         }
 
         private var words: String {
-            if conversation.phase == .starting { return "Starting Claude Code…" }
+            if conversation.phase == .starting { return "Starting \(conversation.provider.productName)…" }
             if conversation.needsInput { return "Waiting for you" }
             if let s = conversation.status { return s }
             switch activity.step {
@@ -258,12 +259,14 @@ private struct SlashMenu: View {
     let highlighted: Int
     /// The agent has started (its commands are known).
     let started: Bool
+    /// The program's name, for the note before it starts.
+    let agent: String
     let choose: (AgentInfo.Command) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if commands.isEmpty {
-                Text(started ? "No matching commands" : "Commands appear once Claude Code starts")
+                Text(started ? "No matching commands" : "Commands appear once \(agent) starts")
                     .font(Theme.small).foregroundStyle(Theme.secondary)
                     .padding(.horizontal, 10).frame(height: 28)
             } else {
@@ -325,7 +328,8 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 10) {
             if let matches = slashMatches {
                 SlashMenu(commands: matches, highlighted: min(slashIndex, max(matches.count - 1, 0)),
-                          started: conversation.isReady || !conversation.commands.isEmpty) { complete($0) }
+                          started: conversation.isReady || !conversation.commands.isEmpty,
+                          agent: conversation.provider.productName) { complete($0) }
             }
             if !conversation.quotes.isEmpty { ComposerQuotes(conversation: conversation) }
             if !conversation.attachments.isEmpty { attachments }
@@ -389,17 +393,17 @@ struct Composer: View {
             }
             HStack(spacing: 4) {
                 // No key hints: the controls' tooltips name their keys.
-                if let p = conversation.contextPercent { ContextUsage(percent: p) }
+                if can(.contextUsage), let p = conversation.contextPercent { ContextUsage(percent: p) }
                 Spacer()
-                if conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
-                ModeMenu(conversation: conversation)
+                if can(.remoteControl), conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
+                if can(.modes) { ModeMenu(conversation: conversation) }
                 ModelMenu(conversation: conversation)
-                Button(action: attach) {
+                if can(.images) { Button(action: attach) {
                     Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(Theme.secondary)
                         .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(HoverFill())
-                .help("Attach Images (or paste one with ⌘V)")
+                .help("Attach Images (or paste one with ⌘V)") }
                 sendButton
             }
             .font(.system(size: 11, design: .monospaced))
@@ -420,7 +424,7 @@ struct Composer: View {
     /// when the menu isn't showing.
     private var slashMatches: [AgentInfo.Command]? {
         let d = conversation.draft
-        guard d.hasPrefix("/"), !d.contains(where: \.isWhitespace), d != slashDismissed else { return nil }
+        guard can(.slashCommands), d.hasPrefix("/"), !d.contains(where: \.isWhitespace), d != slashDismissed else { return nil }
         let q = d.dropFirst().lowercased()
         let all = conversation.commands
         let starts = all.filter { $0.name.lowercased().hasPrefix(q) }
@@ -444,8 +448,8 @@ struct Composer: View {
     /// Claude Code's guess at the next prompt, while the composer is empty
     /// and Claude is idle (not with quotes waiting to go).
     private var suggestion: String? {
-        guard conversation.draft.isEmpty, conversation.phase == .idle, conversation.requests.isEmpty,
-              conversation.quotes.isEmpty else { return nil }
+        guard can(.promptSuggestions), conversation.draft.isEmpty, conversation.phase == .idle,
+              conversation.requests.isEmpty, conversation.quotes.isEmpty else { return nil }
         return conversation.suggestion
     }
 
@@ -455,8 +459,11 @@ struct Composer: View {
             let hint = Text("   ⇥ tab").foregroundStyle(Theme.faint.opacity(0.6))
             return Text("\(Text(suggestion).foregroundStyle(Theme.faint))\(hint)")
         }
-        return Text("Ask Claude to make changes, or type / for commands").foregroundStyle(Theme.faint)
+        let commands = can(.slashCommands) ? ", or type / for commands" : ""
+        return Text("Ask \(conversation.provider.agentName) to make changes\(commands)").foregroundStyle(Theme.faint)
     }
+
+    private func can(_ c: AgentCapabilities) -> Bool { conversation.provider.capabilities.contains(c) }
 
     private var canSend: Bool {
         !conversation.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -526,59 +533,27 @@ struct Composer: View {
 private struct ModeMenu: View {
     @ObservedObject var conversation: Conversation
 
-    static func label(_ mode: String) -> String {
-        switch mode {
-        case "acceptEdits": "Accept edits"
-        case "plan": "Plan mode"
-        case "auto": "Auto mode"
-        case "bypassPermissions": "Bypass permissions"
-        case "dontAsk": "Don’t ask"
-        default: "Ask before edits"
-        }
-    }
-
-    static func detail(_ mode: String) -> String {
-        switch mode {
-        case "acceptEdits": "Edits files without asking"
-        case "plan": "Plans first; changes nothing"
-        case "auto": "Runs what’s safe, asks for the rest"
-        case "bypassPermissions": "Never asks. Use with care"
-        case "dontAsk": "Denies what isn’t already allowed"
-        default: "Asks before each edit and command"
-        }
-    }
-
-    static func color(_ mode: String) -> Color {
-        switch mode {
-        case "acceptEdits": Color(hex: 0xA596F2)
-        case "plan": Color(hex: 0x78B8B4)
-        case "auto": Theme.accent
-        case "bypassPermissions": Theme.error
-        default: Theme.secondary
-        }
-    }
+    /// The provider's colour for a mode.
+    static func color(_ mode: AgentMode) -> Color { mode.color.map { Color(hex: $0) } ?? Theme.secondary }
 
     var body: some View {
+        let current = conversation.mode(conversation.permissionMode)
         ChoiceMenuButton(title: "Permission mode", hint: "⇧⇥", width: 290) {
-            modes.map { mode in
-                MenuChoice(id: mode, title: Self.label(mode), detail: Self.detail(mode),
-                           checked: mode == conversation.permissionMode, dot: Self.color(mode)) {
-                    conversation.setPermissionMode(mode)
+            conversation.menuModes.map { mode in
+                MenuChoice(id: mode.id, title: mode.name, detail: mode.detail,
+                           checked: mode.id == conversation.permissionMode, dot: Self.color(mode)) {
+                    conversation.setPermissionMode(mode.id)
                 }
             }
         } label: {
-            Text(Self.label(conversation.permissionMode)).font(.system(size: 12))
-                .foregroundStyle(Self.color(conversation.permissionMode))
+            Text(current.name).font(.system(size: 12))
+                .foregroundStyle(Self.color(current))
                 .padding(.horizontal, 8)
                 .frame(height: 28)
                 .contentShape(Rectangle())
         }
         .fixedSize()
         .help("Permission mode (⇧⇥)")
-    }
-
-    private var modes: [String] {
-        ["default", "acceptEdits", "plan"] + (conversation.autoModeAvailable ? ["auto"] : []) + ["bypassPermissions"]
     }
 }
 
