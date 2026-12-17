@@ -1,6 +1,9 @@
 # Codex in the conversation view: plan
 
-Written 2026-12-16, not started. The goal: choose any model from any agent
+Written 2026-12-16, not started. **See [`PROVIDERS.md`](PROVIDERS.md)
+(2026-12-17)** for the feature inventory every provider is checked against,
+the questions about mixing providers, and the shape for more of them; it
+proposes moving C5 (neutral events) first. The goal: choose any model from any agent
 in Rap's conversation view, starting with OpenAI's Codex. Antigravity comes
 later (see the end).
 
