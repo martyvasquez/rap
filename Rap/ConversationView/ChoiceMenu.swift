@@ -62,7 +62,7 @@ struct ChoiceMenuButton<Label: View>: View {
 final class AnchorRef { weak var view: NSView? }
 
 /// The control's own NSView, to place the menu against it.
-private struct AnchorView: NSViewRepresentable {
+struct AnchorView: NSViewRepresentable {
     let ref: AnchorRef
     func makeNSView(context: Context) -> NSView {
         let v = NSView()

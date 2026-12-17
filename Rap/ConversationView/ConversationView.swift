@@ -9,6 +9,8 @@ struct ConversationView: View {
     @ObservedObject var conversation: Conversation
     let projectName: String
     var fork: ((ConversationItem) -> Void)? = nil
+    var handoff: ((Provider, String?, ConversationItem?) -> Void)? = nil
+    var switchAgent: ((Provider, String?, String?) -> Void)? = nil
     @ObservedObject private var appearance = Appearance.shared
     @State private var width: CGFloat = 10_000
     @State private var position = ScrollPosition(edge: .bottom)
@@ -136,6 +138,8 @@ struct ConversationView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.colorScheme, .dark)
         .environment(\.forkAction, conversation.provider.capabilities.canFork ? fork : nil)
+        .environment(\.handoffAction, handoff)
+        .environment(\.switchAgentAction, switchAgent)
         .environment(\.fileRoot, conversation.cwd)
         .environment(\.selectionGroup, ObjectIdentifier(conversation))
     }
@@ -322,6 +326,8 @@ private struct SlashMenu: View {
 /// and model menus, attach, and send (or stop, while Claude works).
 struct Composer: View {
     @ObservedObject var conversation: Conversation
+    @Environment(\.handoffAction) private var handoff
+    @Environment(\.switchAgentAction) private var switchAgent
     /// Full width: a box across the panel (the margins are the caller's).
     var docked = false
     @FocusState private var focused: Bool
@@ -403,8 +409,7 @@ struct Composer: View {
                 Spacer()
                 if can(.remoteControl), conversation.remoteControlAvailable { RemoteControlMenu(conversation: conversation) }
                 if can(.modes) { ModeMenu(conversation: conversation) }
-                ModelMenu(conversation: conversation)
-                if can(.effort), let m = conversation.currentModel, !m.efforts.isEmpty { EffortMenu(conversation: conversation, model: m) }
+                ModelPickerButton(conversation: conversation, actions: ModelPickerActions(switchAgent: switchAgent, handoff: handoff))
                 if can(.images) { Button(action: attach) {
                     Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(Theme.secondary)
                         .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -630,74 +635,7 @@ private struct RemoteControlMenu: View {
     }
 }
 
-/// The model menu, from Claude Code's own list (what /model offers).
-private struct ModelMenu: View {
-    @ObservedObject var conversation: Conversation
 
-    var body: some View {
-        ChoiceMenuButton(title: "Model", width: 300) {
-            if conversation.models.isEmpty {
-                return [MenuChoice(id: "starting", title: "Starting \(conversation.provider.productName)…", enabled: false)]
-            }
-            return conversation.models.map { m in
-                MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
-                           checked: m.value == conversation.currentModel?.value) {
-                    conversation.setModel(m.value)
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(conversation.modelName ?? "Model")
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .contentShape(Rectangle())
-        }
-        .fixedSize()
-        .help("Model")
-    }
-}
-
-/// Reasoning effort (Codex's), beside the model: the levels the model takes,
-/// its default marked. Applies from the next turn.
-private struct EffortMenu: View {
-    @ObservedObject var conversation: Conversation
-    let model: AgentInfo.Model
-
-    static func label(_ e: String) -> String {
-        switch e {
-        case "xhigh": "Extra high"
-        default: e.prefix(1).uppercased() + e.dropFirst()
-        }
-    }
-
-    var body: some View {
-        let current = conversation.effectiveEffort
-        ChoiceMenuButton(title: "Reasoning effort", width: 240) {
-            model.efforts.map { e in
-                MenuChoice(id: e, title: Self.label(e), detail: e == model.defaultEffort ? "\(model.name)’s default" : nil,
-                           checked: e == current) {
-                    conversation.setEffort(e == model.defaultEffort ? nil : e)
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 11))
-                Text(current.map(Self.label) ?? "Effort")
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .contentShape(Rectangle())
-        }
-        .fixedSize()
-        .help("Reasoning effort (from the next turn)")
-    }
-}
 
 /// The composer's frame: the same rounded field-coloured box in the column
 /// and full width; full width it spans the panel.

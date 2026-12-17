@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.current?.openSwitcher() }
         case "git":
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.current?.openGit() }
+        case "picker":
+            // -RapDebugOpen picker [-RapDebugOpenDelay 15]: the model picker on the front tab's conversation.
+            let delay = max(2, UserDefaults.standard.double(forKey: "RapDebugOpenDelay"))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard let w = self.current, let window = w.window, let c = w.state.project?.selectedTab?.conversation else { return }
+                let rect = NSRect(x: window.frame.width - 300, y: 60, width: 200, height: 28)
+                FloatingPanel.shared.show(ModelPicker(conversation: c, actions: ModelPickerActions(), maxHeight: 420),
+                                          in: window, above: rect, width: ModelPicker.width, owner: "modelPicker")
+            }
         case "settings":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsWindow.shared.show(nil) }
         case "activity":
@@ -189,6 +198,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        // -RapDebugSwitchTo codex -RapDebugSwitchPrompt "…": a new conversation
+        // with the default agent, switched to that one before anything is
+        // sent (as the picker does), then sent the prompt.
+        if let to = UserDefaults.standard.string(forKey: "RapDebugSwitchTo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let project = self.current?.state.project, let provider = Providers.provider(id: to) else { return }
+                let tab = project.addTab()
+                project.openConversation(in: tab, provider: AgentStatus.shared.defaultProvider)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    project.switchAgent(of: tab.activePane, in: tab, to: provider, model: nil, effort: nil)
+                    NSLog("RapDebugSwitchTo now %@", tab.conversation?.provider.id ?? "?")
+                    if let prompt = UserDefaults.standard.string(forKey: "RapDebugSwitchPrompt") { tab.conversation?.post(prompt) }
+                }
+            }
+        }
         // -RapDebugPanes "right,terminal,down,conversation": pane steps on
         // the front tab, half a second apart (right, down, terminal,
         // conversation, zoom, left, up, close).
@@ -223,8 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let path = series == 1 ? path : (path as NSString).deletingPathExtension + "-\(i + 1).png"
             DispatchQueue.main.asyncAfter(deadline: .now() + (delay > 0 ? delay : 4) + Double(i)) {
                 // -RapDebugOpen settings: the Settings window.
-                let window = UserDefaults.standard.string(forKey: "RapDebugOpen") == "settings"
-                    ? NSApp.windows.first { $0.title == "Settings" } : self.current?.window
+                let open = UserDefaults.standard.string(forKey: "RapDebugOpen")
+                let window = open == "settings" ? NSApp.windows.first { $0.title == "Settings" }
+                    : open == "picker" ? FloatingPanel.shared.parentWindow?.childWindows?.first : self.current?.window
                 // -RapDebugSnapshotFrame YES: with the title bar (the window's frame view).
                 let frame = UserDefaults.standard.bool(forKey: "RapDebugSnapshotFrame")
                 let content = (window?.attachedSheet ?? window)?.contentView
@@ -270,6 +295,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let draft = UserDefaults.standard.string(forKey: "RapDebugDraft"), let c = tab.conversation {
                     let delay = max(1, UserDefaults.standard.double(forKey: "RapDebugDraftDelay"))
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { c.draft = draft }
+                }
+                // -RapDebugHandoff codex -RapDebugHandoffPrompt "…": once the first
+                // turn has ended, the conversation handed off to that agent in a
+                // new tab, which is sent the prompt.
+                if let toID = UserDefaults.standard.string(forKey: "RapDebugHandoff"), let c = tab.conversation {
+                    func handOffWhenIdle() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                            guard c.phase == .idle && c.items.count > 1 else { handOffWhenIdle(); return }
+                            guard let to = Providers.provider(id: toID) else { return }
+                            project.handOff(c, upTo: nil, to: to, model: nil, after: tab)
+                            NSLog("RapDebugHandoff opened")
+                            if let next = UserDefaults.standard.string(forKey: "RapDebugHandoffPrompt") {
+                                project.selectedTab?.conversation?.post(next)
+                            }
+                        }
+                    }
+                    handOffWhenIdle()
                 }
                 // -RapDebugThenPrompt "…": sent once the first turn has ended
                 // (a prompt sent at the end of a long transcript).
@@ -399,6 +441,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// or the one a dropdown panel belongs to.
     /// The window a sheet (Claude setup) goes on.
     var frontWindow: NSWindow? { current?.window }
+    /// The front window's project (Settings shows its own permission defaults).
+    var frontProject: Project? { current?.state.project }
 
     private var current: MainWindowController? {
         let key = NSApp.keyWindow
@@ -416,6 +460,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let flags = e.modifierFlags.intersection([.command, .shift, .option, .control])
             guard flags == .command, let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n),
                   let w = self?.current else { return e }
+            // The model picker's own ⌘1…⌘9 (its models).
+            if FloatingPanel.shared.owner == AnyHashable("modelPicker") { return e }
             if w.state.switcherOpen { w.openSwitcherProject(number: n) }
             else if w.state.activityOpen { w.openActivityEntry(number: n) }
             else { w.selectTab(number: n) }

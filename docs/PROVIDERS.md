@@ -160,6 +160,12 @@ Providers add and retire models often. Rap ships **no model list**:
   unavailable.
 - **New models are shown.** Per-model hiding, when it comes, hides what you
   chose to hide; new arrivals are visible until you hide them.
+- **Built (2026-12-17): Settings ▸ Agents ▸ "New conversations start
+  with"**: the last one chosen in the picker (agent, model, reasoning), an
+  agent's own default (which agent, chosen there; the default), or a model
+  pinned there (agent, model, reasoning). A remembered or pinned model
+  that's gone falls back to its agent's default; a level the model doesn't
+  take, to the model's default; an agent turned off, to the default agent.
 
 ### d. Someone who only uses Codex?
 
@@ -337,6 +343,30 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   in; both stay hidden. The per-release drift check should note when
   they leave experimental.)
 - **P4. Handoff:** "Continue in a new tab with…", fork to another provider.
+  (**Built** 2026-12-17, `Handoff.swift`: the model menu lists other agents'
+  models under "Continue in a new tab with <agent>", and the fork button
+  is a menu: with the same agent (exact) or with another (carried over).
+  The conversation goes as text inside a `<rap-handoff from="…">` marker
+  ahead of the new tab's first prompt: prompts and replies, tool calls as
+  one line each, images and thinking left out, the oldest part dropped past
+  60,000 characters. The new tab shows the carried items greyed above
+  "Continued from Claude Code (Opus 5.5) · the earlier conversation was
+  carried over as text"; read back from the new agent's history, the
+  marker shows as that line, not the text. A handoff not sent yet is
+  saved with the tab. Checked in Rap Debug: Claude to Codex, and Codex
+  answered with a code word only the Claude conversation had; and after a
+  relaunch. Not tried: Codex to Claude, and the menus by hand.)
+  **Then (2026-12-17), after a reference Marty showed:** one "Start a
+  conversation" in a new tab (the default agent), and one picker on the
+  composer's model button ("GPT-6.3-Astra · Low") for agent, model and
+  reasoning: agents down the left, the agent's models in the middle
+  (search, ⌘1–⌘9, "Show N more"), the highlighted model's reasoning
+  levels on the right. Another agent before the first prompt switches the
+  tab (its conversation replaced, nothing to carry); after, it continues in
+  a new tab (the handoff), as the picker's footer says. Not built: the
+  reference's favourites and "+", and its Standard/Fast speed switch
+  (Claude Code and Codex both list a fast mode; how to turn it on isn't
+  checked yet). Agent marks are Rap's own glyphs, not the companies' logos.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
 

@@ -33,6 +33,12 @@ extension Conversation {
         case .promptTakenUp(let id):
             tookUp(id)
         case .userPrompt(let text, let images):
+            // A handoff's first prompt (Rap's own marker): the line, then the prompt as typed.
+            var text = text
+            if let h = Handoff.split(text) {
+                append(.notice, Handoff.notice(h.source))
+                text = h.typed
+            }
             let item = ConversationItem(kind: .user, text: text)
             item.images = images
             items.append(item)

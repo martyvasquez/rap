@@ -8,7 +8,8 @@ struct NewTabView: View {
     let projectName: String
     /// In a split: "New pane in…".
     var isPane = false
-    let openConversation: (Provider) -> Void
+    /// Starts a conversation with what Settings says new ones start with.
+    let openConversation: () -> Void
     let openTerminal: () -> Void
     @ObservedObject var status = AgentStatus.shared
 
@@ -19,11 +20,8 @@ struct NewTabView: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("New \(isPane ? "pane" : "tab") in \(projectName)").foregroundStyle(Theme.faint)
             VStack(alignment: .leading, spacing: 4) {
-                let offered = status.offered
-                ForEach(Array(offered.enumerated()), id: \.element.id) { i, p in
-                    choice(mark: "❯", title: offered.count > 1 ? "Start a conversation with \(p.agentName)" : "Start a conversation",
-                           note: i == 0 ? "⏎" : Self.key(p), enabled: true) { openConversation(p) }
-                }
+                // One conversation: its agent, model and reasoning are chosen in the composer.
+                choice(mark: "❯", title: "Start a conversation", note: "⏎", enabled: true) { openConversation() }
                 choice(mark: ">_", title: "Open a terminal", note: "t", enabled: true, action: openTerminal)
             }
         }
@@ -64,12 +62,13 @@ final class NewTabHostingView: NSHostingView<NewTabView> {
         guard mods.isEmpty else { return super.keyDown(with: event) }
         let status = AgentStatus.shared
         switch event.keyCode {
-        case 36, 76: rootView.openConversation(status.defaultProvider)   // Return, Enter
+        case 36, 76: rootView.openConversation()   // Return, Enter
         default:
-            let key = event.charactersIgnoringModifiers?.lowercased()
-            if key == "t" { rootView.openTerminal(); return }
-            if let p = status.offered.first(where: { NewTabView.key($0) == key }) { rootView.openConversation(p); return }
-            super.keyDown(with: event)
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": rootView.openConversation()
+            case "t": rootView.openTerminal()
+            default: super.keyDown(with: event)
+            }
         }
     }
 }

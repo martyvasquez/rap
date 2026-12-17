@@ -63,6 +63,24 @@ final class ConversationItem: ObservableObject, Identifiable {
 
     var startsTurn: Bool { kind == .user }
 
+    /// Carried over from another agent's conversation (a handoff): shown
+    /// greyed, above the line; not part of this agent's session.
+    var carried = false
+
+    /// A copy to carry over (only what's shown).
+    func carriedCopy() -> ConversationItem {
+        let c = ConversationItem(kind: kind, text: text)
+        c.images = images
+        c.toolName = toolName
+        c.input = input
+        c.result = result
+        c.resultIsError = resultIsError
+        c.toolKind = toolKind
+        c.date = date
+        c.carried = true
+        return c
+    }
+
     static func tool(id: String, name: String, input: JSONObject, finalized: Bool) -> ConversationItem {
         let item = ConversationItem(id: id, kind: .tool, finalized: finalized)
         item.toolName = name

@@ -91,14 +91,12 @@ private struct AgentsSection: View {
                     }
                 }
             }
-            Picker("New conversations use", selection: Binding(get: { status.defaultProvider.id },
-                                                              set: { id in Providers.provider(id: id).map(status.setDefault) })) {
-                ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { Text($0.productName).tag($0.id) }
-            }
+            ForEach(Providers.all.filter { status.usable($0) }, id: \.id) { p in DefaultModeRow(provider: p) }
+            NewConversationRows(status: status)
         } header: {
             Text("Agents")
         } footer: {
-            Text("Rap needs one of these. Each new tab offers the ones that are on; ⏎ starts the one chosen here.")
+            Text("Rap needs one of these. In a conversation, the model button chooses the agent, model and reasoning.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onAppear { status.refresh() }
@@ -122,6 +120,124 @@ private struct AgentsSection: View {
         default:
             return nil
         }
+    }
+}
+
+/// An agent's default permission mode: the mode new conversations start
+/// in, where it comes from (its own settings file, or its built-in
+/// default), and the front project's own if it overrides it. "Open…" opens
+/// the file to change it; Rap doesn't write the agents' settings itself.
+private struct DefaultModeRow: View {
+    let provider: Provider
+
+    var body: some View {
+        let user = provider.defaultMode(cwd: nil)
+        let project = AppDelegate.shared.frontProject
+        let here = project.flatMap { provider.defaultMode(cwd: $0.path) }
+        LabeledContent {
+            HStack(spacing: 8) {
+                if let file = user?.file ?? editableFile {
+                    Button("Open…") { open(file) }.controlSize(.small)
+                }
+            }
+        } label: {
+            Text("\(provider.productName) default permissions")
+            Text(describe(user)).font(.caption).foregroundStyle(.secondary)
+            if let here, here.fromProject, let project {
+                Text("In \(project.name): \(describe(here)) (this project overrides it)")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    /// "Auto mode · from ~/.claude/settings.json".
+    private func describe(_ d: DefaultMode?) -> String {
+        guard let d else { return "Unknown" }
+        let name = provider.modes.first { $0.id == d.mode }?.name ?? d.mode
+        guard let file = d.file else { return "\(name) · \(provider.productName)’s built-in default" }
+        return "\(name) · from \((file as NSString).abbreviatingWithTildeInPath)"
+    }
+
+    /// Where the default would go when it isn't set yet.
+    private var editableFile: String? {
+        switch provider.id {
+        case "claude": ClaudeProvider.userSettingsFile
+        case "codex": CodexProvider.configFile
+        default: nil
+        }
+    }
+
+    /// Opens it in the app for its type (a text editor), creating an empty one if needed.
+    private func open(_ file: String) {
+        if !FileManager.default.fileExists(atPath: file) {
+            try? FileManager.default.createDirectory(atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: file, contents: Data(file.hasSuffix(".json") ? "{}\n".utf8 : "".utf8))
+        }
+        let url = URL(fileURLWithPath: file)
+        if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+}
+
+/// "New conversations start with": the last one chosen in the picker, each
+/// agent's own default (with which agent), or a pinned agent, model and
+/// reasoning.
+private struct NewConversationRows: View {
+    @ObservedObject var status: AgentStatus
+    @State private var start = NewConversationDefaults.start
+    @State private var pinned = NewConversationDefaults.pinned
+
+    private var agents: [Provider] { Providers.all.filter { status.usable($0) } }
+
+    var body: some View {
+        Picker("New conversations start with", selection: $start) {
+            Text("The last one chosen").tag(NewConversationDefaults.Start.last)
+            Text("An agent’s own default").tag(NewConversationDefaults.Start.agentDefault)
+            Text("A model I choose").tag(NewConversationDefaults.Start.pinned)
+        }
+        .onChange(of: start) { _, v in
+            NewConversationDefaults.start = v
+            if v == .pinned, pinned == nil { pin(status.defaultProvider.id, model: nil, effort: nil) }
+        }
+        switch start {
+        case .last:
+            LabeledContent("Last chosen", value: lastWords)
+        case .agentDefault:
+            Picker("Agent", selection: Binding(get: { status.defaultProvider.id },
+                                               set: { id in Providers.provider(id: id).map(status.setDefault) })) {
+                ForEach(agents, id: \.id) { Text($0.productName).tag($0.id) }
+            }
+        case .pinned:
+            let agentID = pinned?.providerID ?? status.defaultProvider.id
+            let models = ModelCatalog.models(agentID)
+            Picker("Agent", selection: Binding(get: { agentID }, set: { pin($0, model: nil, effort: nil) })) {
+                ForEach(agents, id: \.id) { Text($0.productName).tag($0.id) }
+            }
+            Picker("Model", selection: Binding(get: { pinned?.model ?? "" }, set: { pin(agentID, model: $0.isEmpty ? nil : $0, effort: nil) })) {
+                Text("Its default").tag("")
+                ForEach(models, id: \.value) { Text($0.name).tag($0.value) }
+            }
+            let efforts = models.first { $0.value == pinned?.model }?.efforts ?? []
+            if !efforts.isEmpty {
+                Picker("Reasoning", selection: Binding(get: { pinned?.effort ?? "" },
+                                                       set: { pin(agentID, model: pinned?.model, effort: $0.isEmpty ? nil : $0) })) {
+                    Text("The model’s default").tag("")
+                    ForEach(efforts, id: \.self) { Text(ModelPicker.effortLabel($0)).tag($0) }
+                }
+            }
+        }
+    }
+
+    private func pin(_ agent: String, model: String?, effort: String?) {
+        pinned = .init(providerID: agent, model: model, effort: effort)
+        NewConversationDefaults.pinned = pinned
+    }
+
+    private var lastWords: String {
+        guard let l = NewConversationDefaults.last, let p = Providers.provider(id: l.providerID) else {
+            return "None yet (each agent’s default until you choose one)"
+        }
+        let model = ModelCatalog.models(p.id).first { $0.value == l.model }?.name ?? l.model ?? "its default model"
+        return [p.productName, model, l.effort.map(ModelPicker.effortLabel)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -521,8 +521,7 @@ struct PaneTitle: View {
                 if conversation.phase == .working && !conversation.needsInput {
                     WorkingSpinner(size: 12)
                 } else {
-                    SparkleGlyph().fill(conversation.needsInput ? Theme.attention : Theme.secondary)
-                        .frame(width: 12, height: 12)
+                    AgentGlyph(provider: conversation.provider, size: 13)
                 }
                 Text(conversation.displayTitle).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(conversation.needsInput ? Theme.attention : bright ? Theme.text : Theme.secondary)
