@@ -398,7 +398,8 @@ struct ModelPicker: View {
 /// An agent's mark: Claude's logo (Anthropic's published SVG, its own
 /// orange), OpenAI's for Codex (one colour, the text's) and Antigravity's
 /// (the PNG from antigravity.google, cropped to the mark; Google publishes
-/// it only as a gradient picture); a letter for any other. Marty chose the
+/// it only as a gradient picture) and Grok's (one colour, from T3 Code's
+/// model picker); a letter for any other. Marty chose the
 /// real marks (2026-12-17), knowing the companies' guidelines ask for
 /// permission first.
 struct AgentGlyph: View {
@@ -414,6 +415,10 @@ struct AgentGlyph: View {
             Image("OpenAILogo").resizable().renderingMode(.template).interpolation(.high).scaledToFit()
                 .foregroundStyle(Theme.text)
                 .frame(width: size * 0.95, height: size * 0.95).frame(width: size, height: size)
+        case "grok":
+            Image("GrokLogo").resizable().renderingMode(.template).interpolation(.high).scaledToFit()
+                .foregroundStyle(Theme.text)
+                .frame(width: size * 0.9, height: size * 0.9).frame(width: size, height: size)
         case "antigravity":
             Image("AntigravityLogo").resizable().interpolation(.high).scaledToFit()
                 .frame(width: size * 0.95, height: size * 0.95).frame(width: size, height: size)

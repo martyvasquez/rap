@@ -65,7 +65,15 @@ final class ACPSession: AgentSession {
         // forked one's may be the user's own choice (ModelCatalog keeps the
         // default learned before).
         if r["sessionId"] != nil, launch.resume == nil { defaultLevel = option("thought_level")?["currentValue"] as? String }
-        let mode = option("mode")?["currentValue"] as? String ?? (r["modes"] as? JSONObject)?["currentModeId"] as? String
+        var mode = option("mode")?["currentValue"] as? String ?? (r["modes"] as? JSONObject)?["currentModeId"] as? String
+        if provider.modeControl == .xaiNotification, let session = sessionID {
+            // Grok starts a session in whatever mode Claude Code's
+            // settings say (auto-review, for an "auto" there), whose reviewer
+            // approves without asking Rap, so its mode is set every time a
+            // session starts or is loaded (the P5 gate, Grok 1.0.112).
+            setXAIMode(provider.builtInMode, session: session)
+            mode = provider.builtInMode
+        }
         if let id = sessionID {
             onEvent?(.update(.session(id: id, model: option("model")?["currentValue"] as? String, mode: mode)))
         }
@@ -143,6 +151,11 @@ final class ACPSession: AgentSession {
     }
 
     func setPermissionMode(_ mode: String) async throws -> String? {
+        if provider.modeControl == .xaiNotification {
+            guard let session = sessionID else { return nil }
+            setXAIMode(mode, session: session)
+            return mode
+        }
         if option("mode") != nil {
             try await set("mode", mode)
             return option("mode")?["currentValue"] as? String
@@ -185,6 +198,12 @@ final class ACPSession: AgentSession {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
         return !transport.isRunning
+    }
+
+    /// Grok's permission mode, by its extension notification: ask
+    /// (neither flag), auto (its reviewer) or always approve.
+    private func setXAIMode(_ mode: String, session: String) {
+        rpc.notify("_x.ai/yolo_mode_changed", ["sessionId": session, "yolo_mode": mode == "always-approve", "auto_mode": mode == "auto"])
     }
 
     // MARK: Config options
@@ -239,8 +258,10 @@ final class ACPSession: AgentSession {
         let call = params["toolCall"] as? JSONObject ?? [:]
         let key = "\(id)"
         pending[key] = id
-        let kind = ACPTranslator.toolKind(call["kind"] as? String)
-        let title = call["title"] as? String ?? ""
+        let command = ACPTranslator.command(call)
+        var kind = ACPTranslator.toolKind(call["kind"] as? String)
+        if command != nil, kind == .other { kind = .execute }
+        let title = command ?? call["title"] as? String ?? ""
         let question: String = switch kind {
         case .execute: "Run this command?"
         case .edit: "Make this change?"
@@ -281,9 +302,15 @@ final class ACPProvider: Provider {
     let modes: [AgentMode]
     let check: ProviderCheck
     let builtInMode: String
+    let modeControl: ModeControl
+
+    /// How its permission mode is changed: ACP's own way (a config option, or
+    /// session/set_mode), or Grok's extension notification.
+    enum ModeControl { case acp, xaiNotification }
 
     init(id: String, agentName: String, productName: String, arguments: [String], capabilities: AgentCapabilities,
-         modes: [AgentMode], builtInMode: String, check: ProviderCheck) {
+         modes: [AgentMode], builtInMode: String, modeControl: ModeControl = .acp, check: ProviderCheck) {
+        self.modeControl = modeControl
         self.id = id
         self.agentName = agentName
         self.productName = productName
@@ -326,6 +353,22 @@ final class ACPProvider: Provider {
         builtInMode: "default",
         check: ProviderCheck(binary: "agy", minimumVersion: "1.6.0", signInArguments: [], signedIn: { _ in nil },
                              signInCommand: "agy login", installPage: URL(string: "https://antigravity.google")))
+
+    /// Grok Build (`grok agent stdio`). `--no-leader`: its own process per
+    /// conversation, so stopping it stops the turn. No modes in ACP: Rap sets
+    /// its three with Grok's extension notification, every time a session
+    /// starts or loads (a loaded session doesn't keep it). No fork.
+    static let grok = ACPProvider(
+        id: "grok", agentName: "Grok", productName: "Grok Build", arguments: ["agent", "--no-leader", "stdio"],
+        capabilities: [.modelSwitch, .modes, .effort, .images, .slashCommands],
+        modes: [
+            AgentMode(id: "ask", name: "Ask", detail: "Asks before commands and edits"),
+            AgentMode(id: "auto", name: "Auto-review", detail: "Grok’s reviewer approves routine work and refuses the rest", color: 0x0A84FF),
+            AgentMode(id: "always-approve", name: "Always approve", detail: "Never asks. Use with care", color: 0xFF6B60, cycles: false),
+        ],
+        builtInMode: "ask", modeControl: .xaiNotification,
+        check: ProviderCheck(binary: "grok", minimumVersion: "1.0.112", signInArguments: [], signedIn: { _ in nil },
+                             signInCommand: "grok login", installPage: URL(string: "https://github.com/xai-org/grok-build")))
 }
 
 /// Reading an ACP session's history: a short-lived process loads it

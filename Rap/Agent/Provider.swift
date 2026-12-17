@@ -122,7 +122,8 @@ enum Providers {
     static let claude = ClaudeProvider()
     static let codex = CodexProvider()
     static let antigravity = ACPProvider.antigravity
-    static let all: [Provider] = [claude, codex, antigravity]
+    static let grok = ACPProvider.grok
+    static let all: [Provider] = [claude, codex, antigravity, grok]
 
     static func provider(id: String?) -> Provider? {
         all.first { $0.id == (id ?? claude.id) }

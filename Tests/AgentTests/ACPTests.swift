@@ -173,4 +173,67 @@ import Testing
         #expect(c.items.contains { $0.kind == .assistant && $0.text.contains("HELLO") })
         #expect(c.items.contains { $0.kind == .tool && $0.toolName == "Run" })
     }
+
+    // MARK: Grok
+
+    private func grokConversation() -> Conversation {
+        let t = transport
+        return Conversation(cwd: "/tmp/acp-gate", provider: Providers.grok,
+                            makeSession: { cwd, launch in ACPSession(transport: t, provider: ACPProvider.grok, cwd: cwd, launch: launch) })
+    }
+
+    private func grokModes() -> [JSONObject] {
+        transport.written.filter { $0["method"] as? String == "_x.ai/yolo_mode_changed" }.compactMap { $0["params"] as? JSONObject }
+    }
+
+    /// Grok would start in whatever Claude Code's settings say (auto-review
+    /// for an "auto" there), so Rap sets Ask itself when a session starts.
+    @Test func grokStartsInAsk() async throws {
+        let c = grokConversation()
+        c.startIfNeeded()
+        await settle()
+        let first = try #require(grokModes().first)
+        #expect(first["sessionId"] as? String == "s1")
+        #expect(first["yolo_mode"] as? Bool == false && first["auto_mode"] as? Bool == false)
+        #expect(c.permissionMode == "ask")
+        #expect(requests("session/set_mode").isEmpty && requests("session/set_config_option").isEmpty)
+    }
+
+    @Test func groksModesAreItsFlags() async throws {
+        let c = grokConversation()
+        c.startIfNeeded()
+        await settle()
+        c.setPermissionMode("auto")
+        await settle()
+        c.setPermissionMode("always-approve")
+        await settle()
+        c.setPermissionMode("ask")
+        await settle()
+        let flags = grokModes().map { [$0["auto_mode"] as? Bool ?? true, $0["yolo_mode"] as? Bool ?? true] }
+        #expect(flags == [[false, false], [true, false], [false, true], [false, false]])
+        #expect(c.permissionMode == "ask")
+    }
+
+    /// A restored tab's mode is set again when its session loads (a loaded
+    /// session doesn't keep it).
+    @Test func aRestoredGrokTabGetsItsModeBack() async throws {
+        transport.rpcAnswers["session/resume"] = [:]
+        let c = Conversation(cwd: "/tmp/acp-gate", sessionID: "s1", mode: "always-approve", provider: Providers.grok,
+                             makeSession: { [transport] cwd, launch in ACPSession(transport: transport, provider: ACPProvider.grok, cwd: cwd, launch: launch) })
+        c.startIfNeeded()
+        await settle()
+        let flags = grokModes().map { $0["yolo_mode"] as? Bool ?? false }
+        #expect(flags == [false, true])
+        #expect(c.permissionMode == "always-approve")
+    }
+
+    /// Grok's calls start as "other", titled with the tool's name; Rap shows
+    /// the command from its raw input.
+    @Test func grokCommandsReadAsCommands() {
+        let t = ACPTranslator(live: true)
+        let ups = t.translate(["sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "other", "title": "run_terminal_command",
+                               "rawInput": ["command": "echo ok > a.txt"]])
+        guard case .tool(let call)? = ups.first else { Issue.record("no tool"); return }
+        #expect(call.kind == .execute && call.name == "Run" && call.title == "echo ok > a.txt")
+    }
 }
