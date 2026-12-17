@@ -107,7 +107,7 @@ final class ClaudeProvider: Provider {
     let productName = "Claude Code"
     let capabilities: AgentCapabilities = [.modelSwitch, .modes, .alwaysAllow, .questions, .planApproval, .forkAtReply,
                                            .images, .slashCommands, .promptSuggestions, .remoteControl, .contextUsage,
-                                           .stoppableTasks, .rename]
+                                           .stoppableTasks, .rename, .effort]
     let modes: [AgentMode] = [
         AgentMode(id: "default", name: "Ask before edits", detail: "Asks before each edit and command"),
         AgentMode(id: "acceptEdits", name: "Accept edits", detail: "Edits files without asking", color: 0xA596F2),

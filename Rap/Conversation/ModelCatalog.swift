@@ -14,7 +14,7 @@ enum ModelCatalog {
             guard let value = m["value"] else { return nil }
             return .init(value: value, name: m["name"] ?? value, detail: m["detail"] ?? "",
                          efforts: (m["efforts"] ?? "").split(separator: ",").map(String.init),
-                         defaultEffort: m["defaultEffort"], isDefault: m["isDefault"] == "1")
+                         defaultEffort: m["defaultEffort"], isDefault: m["isDefault"] == "1", resolved: m["resolved"])
         }
     }
 
@@ -24,6 +24,7 @@ enum ModelCatalog {
             var d = ["value": m.value, "name": m.name, "detail": m.detail, "efforts": m.efforts.joined(separator: ","),
                      "isDefault": m.isDefault ? "1" : "0"]
             if let e = m.defaultEffort { d["defaultEffort"] = e }
+            if let r = m.resolved { d["resolved"] = r }
             return d
         }, forKey: key(provider))
     }

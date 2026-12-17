@@ -109,7 +109,9 @@ final class ClaudeCodeSession: AgentSession {
             version: r["claude_code_version"] as? String,
             models: (r["models"] as? [JSONObject] ?? []).compactMap { m in
                 guard let value = m["value"] as? String else { return nil }
-                return .init(value: value, name: m["displayName"] as? String ?? value, detail: m["description"] as? String ?? "")
+                return .init(value: value, name: m["displayName"] as? String ?? value, detail: m["description"] as? String ?? "",
+                             efforts: m["supportsEffort"] as? Bool == false ? [] : m["supportedEffortLevels"] as? [String] ?? [],
+                             isDefault: value == "default", resolved: m["resolvedModel"] as? String)
             },
             commands: (r["commands"] as? [JSONObject] ?? []).compactMap { c in
                 guard let name = c["name"] as? String else { return nil }
@@ -158,6 +160,20 @@ final class ClaudeCodeSession: AgentSession {
     }
 
     func stopTask(_ id: String) async throws { _ = try await request(["subtype": "stop_task", "task_id": id]) }
+
+    /// As /effort in the CLI: a settings overlay (`apply_flag_settings`),
+    /// then the effort read back, since Claude Code answers "success" even
+    /// to a level it doesn't take (found 2026-12-17).
+    func setEffort(_ effort: String?) async throws -> String? {
+        if let effort { _ = try await request(["subtype": "apply_flag_settings", "settings": ["effortLevel": effort]]) }
+        return try await currentEffort()
+    }
+
+    /// The effort in effect (`get_settings`).
+    private func currentEffort() async throws -> String? {
+        let s = try await request(["subtype": "get_settings"], timeout: 15)
+        return (s["applied"] as? JSONObject)?["effort"] as? String ?? (s["effective"] as? JSONObject)?["effortLevel"] as? String
+    }
 
     func contextPercent() async throws -> Double? {
         let usage = try await request(["subtype": "get_context_usage", "detail": "summary"])

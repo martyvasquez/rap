@@ -70,7 +70,7 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | # | Feature | Claude today | Pass when | Codex |
 |---|---|---|---|---|
 | 26 | Model menu | From `initialize`, cached for before the first start; a pick persists per tab and applies before the first prompt | The provider's models; switching in place keeps history | ✅ `model/list`; `model` on `turn/start` |
-| 27 | Effort / speed | Not offered (Claude Code's model ids carry it) | The provider's levels, if any | ⚠️ reasoning effort and a Fast tier: a second choice |
+| 27 | Effort / speed | A reasoning-effort choice beside the model (2026-12-17): the model's levels; set mid-session with `apply_flag_settings`, read back with `get_settings` (Claude Code answers "success" even to a level it doesn't take) | The provider's levels, if any | ✅ effort on each turn (no Fast tier yet) |
 | 28 | Permission modes | Default, Accept edits, Plan, Auto (when available), Bypass, Don't ask; ⇧⇥ cycles; read from `initialize` and settings | The provider's own modes, named and coloured, cycling | ⚠️ approval policy + sandbox; no plan mode |
 | 29 | Permission prompt | Allow, deny (with a message), "always allow" rules with where they're saved | Allow and deny work; extra choices shown as the provider offers them | ⚠️ accept / for the session / decline; no rules |
 | 30 | Questions | AskUserQuestion as a card | A card | ✅ `item/tool/requestUserInput` |

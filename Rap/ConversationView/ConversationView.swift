@@ -641,7 +641,7 @@ private struct ModelMenu: View {
             }
             return conversation.models.map { m in
                 MenuChoice(id: m.value, title: m.name, detail: m.detail.isEmpty ? nil : m.detail,
-                           checked: m.value == conversation.model || m.value == conversation.pickedModel) {
+                           checked: m.value == conversation.currentModel?.value) {
                     conversation.setModel(m.value)
                 }
             }

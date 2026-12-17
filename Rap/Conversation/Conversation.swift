@@ -112,6 +112,8 @@ final class Conversation: ObservableObject, Identifiable {
     internal(set) var pickedModel: String?
     /// The reasoning effort chosen in this tab (nil: the model's default); saved with it.
     @Published internal(set) var effort: String?
+    /// The effort the agent says is in effect (Claude Code's comes from its settings).
+    @Published internal(set) var agentEffort: String?
 
     private let makeSession: SessionFactory
     internal var session: AgentSession?
@@ -334,19 +336,37 @@ final class Conversation: ObservableObject, Identifiable {
     /// The model in use, as listed (the provider's default before one is known).
     var currentModel: AgentInfo.Model? {
         let id = model ?? pickedModel
-        return models.first { $0.value == id } ?? (id == nil ? models.first(where: \.isDefault) : nil)
+        guard let id else { return models.first(where: \.isDefault) }
+        return models.first { $0.value == id } ?? models.first { $0.resolved == id }
     }
 
-    /// The effort in force: the chosen one, else the model's default.
-    var effectiveEffort: String? { effort ?? currentModel?.defaultEffort }
+    /// The effort in force: the chosen one, else what the agent reports,
+    /// else the model's default.
+    var effectiveEffort: String? { effort ?? agentEffort ?? currentModel?.defaultEffort }
 
-    /// For the turns that follow. A level the model doesn't take falls back to its default.
+    /// For the turns that follow. Never shows a level the agent didn't take:
+    /// what it reports back wins, with a note when that differs.
     func setEffort(_ value: String?) {
+        let previous = effort
         effort = value
         guard let session, isReady else { return }  // applied when it starts
         Task { [weak self] in
-            do { try await session.setEffort(value) } catch { self?.append(.error, error.localizedDescription) }
+            do {
+                let now = try await session.setEffort(value)
+                self?.effortTook(value, now)
+            } catch {
+                guard let self else { return }
+                self.effort = previous
+                self.append(.error, "Couldn’t change the reasoning effort: \(error.localizedDescription)")
+            }
         }
+    }
+
+    private func effortTook(_ asked: String?, _ now: String?) {
+        if let now { agentEffort = now }
+        guard let asked, let now, now != asked else { return }
+        effort = now
+        append(.error, "\(provider.productName) didn’t take the “\(asked)” effort; it’s using “\(now)”.")
     }
 
     func setModel(_ value: String) {
@@ -455,7 +475,16 @@ final class Conversation: ObservableObject, Identifiable {
                 try? await session.setModel(picked)
                 model = picked
             }
-            if let effort { try? await session.setEffort(effort) }
+            agentEffort = info.effort
+            if provider.capabilities.contains(.effort) {
+                // The chosen effort, or (none chosen) what's in effect, read
+                // without holding up the start.
+                let chosen = effort
+                Task { [weak self] in
+                    guard let now = try? await session.setEffort(chosen) else { return }
+                    self?.effortTook(chosen, now)
+                }
+            }
             if let mode = pendingMode {
                 pendingMode = nil
                 if mode != permissionMode || info.permissionMode == nil {

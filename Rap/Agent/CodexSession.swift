@@ -159,8 +159,9 @@ final class CodexSession: AgentSession {
     }
 
     /// Applies from the next turn.
-    func setEffort(_ effort: String?) async throws {
+    func setEffort(_ effort: String?) async throws -> String? {
         self.effort = effort
+        return effort
     }
 
     /// Applies from the next turn (a turn running keeps the mode it started with).

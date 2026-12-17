@@ -517,3 +517,62 @@ final class Gate {
 }
 
 private final class AlertBox { var alerts: [Conversation.Alert] = [] }
+
+/// Reasoning effort with Claude Code: set mid-session with
+/// apply_flag_settings, read back with get_settings (it answers "success"
+/// even to a level it doesn't take).
+@MainActor
+@Suite struct ClaudeEffortTests {
+    let transport = ScriptedTransport()
+
+    func conversation(settings effort: String) -> Conversation {
+        let t = transport
+        transport.answers = [
+            "initialize": ["models": [["value": "default", "displayName": "Default", "supportsEffort": true,
+                                       "resolvedModel": "claude-opus-5-5",
+                                       "supportedEffortLevels": ["low", "medium", "high", "max"]]]],
+            "get_settings": ["applied": ["effort": effort], "effective": ["effortLevel": effort]],
+            "apply_flag_settings": [:],
+        ]
+        return Conversation(cwd: NSTemporaryDirectory(), makeSession: { _, _ in ClaudeCodeSession(transport: t) })
+    }
+
+    private func sent(_ subtype: String) -> [JSONObject] {
+        transport.written.compactMap { $0["request"] as? JSONObject }.filter { $0["subtype"] as? String == subtype }
+    }
+
+    @Test func theLevelsAndTheEffortInForceShow() async {
+        let c = conversation(settings: "medium")
+        c.startIfNeeded()
+        await settle()
+        #expect(c.currentModel?.efforts == ["low", "medium", "high", "max"])
+        #expect(c.effectiveEffort == "medium")
+        // Once started, Claude Code names the model by its full id: still found.
+        transport.feed(["type": "system", "subtype": "init", "session_id": "s1", "model": "claude-opus-5-5"])
+        await settle()
+        #expect(c.model == "claude-opus-5-5")
+        #expect(c.currentModel?.value == "default")
+    }
+
+    @Test func aLevelItTakesIsSentAndKept() async {
+        let c = conversation(settings: "high")
+        c.startIfNeeded()
+        await settle()
+        c.setEffort("high")
+        await settle()
+        #expect((sent("apply_flag_settings").last?["settings"] as? JSONObject)?["effortLevel"] as? String == "high")
+        #expect(c.effort == "high")
+        #expect(!c.items.contains { $0.kind == .error })
+    }
+
+    @Test func aLevelItDidntTakeIsNotShown() async {
+        let c = conversation(settings: "medium")   // stays medium whatever is asked
+        c.startIfNeeded()
+        await settle()
+        c.setEffort("max")
+        await settle()
+        #expect(c.effort == "medium")
+        #expect(c.items.contains { $0.kind == .error && $0.text.contains("max") })
+    }
+}
+

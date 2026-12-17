@@ -19,7 +19,8 @@ protocol AgentSession: AnyObject {
     func respond(to request: PermissionRequest, with decision: PermissionDecision)
     func setModel(_ model: String?) async throws
     /// Reasoning effort for the turns that follow; nil: the model's default.
-    func setEffort(_ effort: String?) async throws
+    /// Returns the effort in effect afterwards, when the agent can say.
+    func setEffort(_ effort: String?) async throws -> String?
     /// Returns the mode in effect, which isn't always the one asked for.
     func setPermissionMode(_ mode: String) async throws -> String?
     func stopTask(_ id: String) async throws
@@ -38,7 +39,7 @@ protocol AgentSession: AnyObject {
 }
 
 extension AgentSession {
-    func setEffort(_ effort: String?) async throws {}
+    func setEffort(_ effort: String?) async throws -> String? { effort }
 }
 
 enum AgentSessions {
@@ -90,6 +91,8 @@ struct AgentInfo {
     var remoteControlAvailable = true
     /// The user's Claude Code settings start Remote Control with every session.
     var remoteControlAutoEnable = false
+    /// The reasoning effort in effect at the start, when the agent says.
+    var effort: String?
 
     struct Model: Equatable {
         var value: String
@@ -100,6 +103,9 @@ struct AgentInfo {
         var defaultEffort: String?
         /// The provider's default model.
         var isDefault = false
+        /// The full id an alias stands for (Claude Code's `opus` is
+        /// `claude-opus-5-5`), which is what the session reports in use.
+        var resolved: String?
     }
 
     struct Command: Equatable {
