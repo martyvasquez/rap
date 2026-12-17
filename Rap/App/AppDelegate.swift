@@ -297,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Claude Code first, all at once (close input, then signals), so
         // quitting waits at most a few seconds however many tabs there are.
         let panes = store.projects.flatMap(\.tabs).flatMap(\.panes)
-        ClaudeCodeSession.stopAll(panes.compactMap { $0.conversation?.claudeCodeSession })
+        AgentSessions.stopAll(panes.compactMap { $0.conversation?.session })
         panes.forEach { $0.terminal?.terminate() }
     }
 

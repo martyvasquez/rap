@@ -17,7 +17,7 @@ final class ClaudeCodeSession: AgentSession {
     /// Claude Code's messages as Rap's updates.
     private let translator = ClaudeTranslator(live: true)
 
-    private let transport: AgentTransport
+    let transport: AgentTransport
     private var nextRequest = 0
     private var waiting: [String: CheckedContinuation<JSONBox, Error>] = [:]
     /// can_use_tool requests not answered yet, by request id.
@@ -182,20 +182,9 @@ final class ClaudeCodeSession: AgentSession {
         transport.signal(SIGKILL)
     }
 
-    /// For quitting: close every session's input at once, then the same
-    /// signals, blocking the main thread at most about 3 s.
-    static func stopAll(_ sessions: [ClaudeCodeSession]) {
-        let running = sessions.filter(\.transport.isRunning)
-        guard !running.isEmpty else { return }
-        for s in running { s.stopping = true; s.transport.closeInput() }
-        func wait(_ seconds: Double) {
-            let end = Date().addingTimeInterval(seconds)
-            while Date() < end, running.contains(where: \.transport.isRunning) { usleep(20_000) }
-        }
-        wait(2)
-        for s in running { s.transport.signal(SIGTERM) }
-        wait(1)
-        for s in running { s.transport.signal(SIGKILL) }
+    func prepareToQuit() {
+        stopping = true
+        transport.closeInput()
     }
 
     private func waitForExit(_ seconds: Double) async -> Bool {
@@ -295,6 +284,9 @@ final class ClaudeCodeSession: AgentSession {
         case .deny(let message, let interrupt):
             reply = ["behavior": "deny", "message": message]
             if interrupt { reply["interrupt"] = true }
+        case .choice:
+            // Claude Code's requests carry no choices; nothing offers one.
+            reply = ["behavior": "deny", "message": "Unsupported answer"]
         }
         // The SDK adds the tool use's id to every answer.
         if let toolUseID = request.toolUseID { reply["toolUseID"] = toolUseID }

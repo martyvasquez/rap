@@ -10,10 +10,14 @@ struct RequestCard: View {
 
     var body: some View {
         Group {
+            if !request.permission.choices.isEmpty {
+                ChoicesCard(conversation: conversation, request: request)
+            } else {
             switch request.permission.toolName {
             case "AskUserQuestion": QuestionCard(conversation: conversation, request: request)
             case "ExitPlanMode": PlanCard(conversation: conversation, request: request)
             default: PermissionCard(conversation: conversation, request: request, projectName: projectName)
+            }
             }
         }
         .padding(14)
@@ -173,6 +177,52 @@ private struct Well<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(Theme.chrome, in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+// MARK: - A provider's own choices
+
+/// A request that comes with the provider's answers (Codex's accept, accept
+/// for the session, decline, cancel): what it would do, then the choices
+/// in its order. Esc picks its first "reject" choice.
+private struct ChoicesCard: View {
+    @ObservedObject var conversation: Conversation
+    let request: Conversation.Request
+    @State private var selected = 0
+
+    private var p: PermissionRequest { request.permission }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: p.title ?? "Allow this?")
+            if p.summary != nil || p.diff != nil || p.decisionReason != nil {
+                Well {
+                    if let s = p.summary, !s.isEmpty {
+                        Text(p.kind == .execute ? "$ \(s)" : s).font(Theme.content).foregroundStyle(.white)
+                            .lineSpacing(4).lineLimit(12).textSelection(.enabled)
+                    }
+                    if let d = p.diff, !d.isEmpty {
+                        Text(ToolInfo.resultPreview(d, lines: 14)).font(Theme.contentSmall).foregroundStyle(Theme.secondary)
+                            .lineSpacing(3).textSelection(.enabled)
+                    }
+                    if let reason = p.decisionReason, !reason.isEmpty {
+                        Text(reason).font(Theme.contentSmall).foregroundStyle(Theme.faint)
+                    }
+                }
+            }
+            ChoiceList(choices: choices, selected: $selected, onEscape: reject)
+            Hints(items: ["↑↓ choose", "⏎ confirm", "esc decline"])
+        }
+    }
+
+    private var choices: [Choice] {
+        p.choices.map { c in Choice(title: c.label) { _ in conversation.respond(to: request, .choice(c.id)) } }
+    }
+
+    private func reject() {
+        guard let c = p.choices.first(where: { $0.kind == .rejectOnce }) ?? p.choices.first(where: { $0.kind == .rejectAndStop })
+        else { return }
+        conversation.respond(to: request, .choice(c.id))
     }
 }
 

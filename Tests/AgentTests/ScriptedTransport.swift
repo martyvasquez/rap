@@ -14,12 +14,18 @@ final class ScriptedTransport: AgentTransport {
     var answers: [String: JSONObject] = [:]
     /// Subtypes answered with an error instead.
     var refusals: [String: String] = [:]
+    /// Answers to JSON-RPC requests (Codex app-server), by method: the `result`.
+    var rpcAnswers: [String: JSONObject] = [:]
 
     func start() throws { isRunning = true }
 
     func write(_ line: Data) {
         guard let obj = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { return }
         written.append(obj)
+        if let method = obj["method"] as? String, let id = obj["id"], let result = rpcAnswers[method] {
+            feed(["id": id, "result": result])
+            return
+        }
         guard obj["type"] as? String == "control_request", let id = obj["request_id"] as? String,
               let subtype = (obj["request"] as? JSONObject)?["subtype"] as? String else { return }
         if let error = refusals[subtype] {

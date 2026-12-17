@@ -62,7 +62,8 @@ struct AgentMode: Equatable {
 /// The providers Rap knows, by id.
 enum Providers {
     static let claude = ClaudeProvider()
-    static let all: [Provider] = [claude]
+    static let codex = CodexProvider()
+    static let all: [Provider] = [claude, codex]
 
     static func provider(id: String?) -> Provider? {
         all.first { $0.id == (id ?? claude.id) }
@@ -95,4 +96,77 @@ final class ClaudeProvider: Provider {
     }
 
     func history(sessionID: String, upTo: String?) -> AgentHistory? { ClaudeHistory.read(sessionID, upTo: upTo) }
+}
+
+/// OpenAI's Codex, driven through `codex app-server` (`CodexSession`).
+/// Its modes are Rap's names for Codex's approval policy and sandbox pairs
+/// (as its CLI's /approvals presets).
+final class CodexProvider: Provider {
+    let id = "codex"
+    let agentName = "Codex"
+    let productName = "Codex"
+    let capabilities: AgentCapabilities = [.modelSwitch, .modes, .forkAtTurnEnd, .images, .contextUsage, .rename]
+    let modes: [AgentMode] = [
+        AgentMode(id: "untrusted", name: "Ask first", detail: "Asks before anything but reading"),
+        AgentMode(id: "auto", name: "Auto", detail: "Works in this folder; asks to go further", color: 0x0A84FF),
+        AgentMode(id: "read-only", name: "Read only", detail: "Reads; asks before any change", color: 0x78B8B4),
+        AgentMode(id: "full-access", name: "Full access", detail: "Never asks. Use with care", color: 0xFF6B60, cycles: false),
+    ]
+
+    struct ModeSettings {
+        var approval: String
+        var sandbox: JSONObject
+    }
+
+    static let modeSettings: [String: ModeSettings] = [
+        "untrusted": ModeSettings(approval: "untrusted", sandbox: ["type": "workspaceWrite"]),
+        "auto": ModeSettings(approval: "on-request", sandbox: ["type": "workspaceWrite"]),
+        "read-only": ModeSettings(approval: "on-request", sandbox: ["type": "readOnly"]),
+        "full-access": ModeSettings(approval: "never", sandbox: ["type": "dangerFullAccess"]),
+    ]
+
+    /// Rap's mode for what Codex reports (its config's, at the start).
+    static func mode(approval: Any?, sandbox: Any?) -> String? {
+        let a = approval as? String
+        let s = (sandbox as? String) ?? ((sandbox as? JSONObject)?["type"] as? String)
+        switch (a, s) {
+        case ("never", "danger-full-access"), ("never", "dangerFullAccess"): return "full-access"
+        case ("untrusted", _): return "untrusted"
+        case (_, "read-only"), (_, "readOnly"): return "read-only"
+        case ("on-request", _), ("on-failure", _): return "auto"
+        default: return nil
+        }
+    }
+
+    /// The answers to offer, from Codex's own list when it gives one.
+    static func choices(_ available: [Any]?, forCommand: Bool) -> [PermissionChoice] {
+        let ids = (available ?? ["accept", "acceptForSession", "decline", "cancel"]).compactMap { $0 as? String }
+        var list = ids.compactMap { id -> PermissionChoice? in
+            switch id {
+            case "accept": PermissionChoice(id: id, label: "Yes", kind: .allowOnce)
+            case "acceptForSession": PermissionChoice(id: id, label: forCommand ? "Yes, and don’t ask again this session" : "Yes, and don’t ask again for these files", kind: .allowAlways)
+            case "decline": PermissionChoice(id: id, label: "No, and tell Codex what to do instead", kind: .rejectOnce)
+            case "cancel": PermissionChoice(id: id, label: "No, and stop", kind: .rejectAndStop)
+            default: nil
+            }
+        }
+        // Codex may leave decline out of its list (0.178 did); it still takes it.
+        if !list.contains(where: { $0.kind == .rejectOnce }) {
+            let at = list.firstIndex { $0.kind == .rejectAndStop } ?? list.count
+            list.insert(PermissionChoice(id: "decline", label: "No", kind: .rejectOnce), at: at)
+        }
+        return list
+    }
+
+    /// A choice's answer as Codex takes it.
+    static func decision(_ id: String) -> Any { id }
+
+    func makeSession(cwd: String, launch: AgentLaunch) async throws -> AgentSession {
+        let env = await withCheckedContinuation { c in ClaudeEnvironment.resolve { c.resume(returning: $0) } }
+        guard let codex = ClaudeEnvironment.find("codex", in: env.variables) else { throw AgentError.notInstalledCodex }
+        return CodexSession(codex: codex, cwd: cwd, launch: launch, environment: env.variables)
+    }
+
+    /// Restoring a Codex conversation comes with paging (P3d).
+    func history(sessionID: String, upTo: String?) -> AgentHistory? { nil }
 }

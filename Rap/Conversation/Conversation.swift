@@ -319,6 +319,8 @@ final class Conversation: ObservableObject, Identifiable {
     func respond(to request: Request, _ decision: PermissionDecision) {
         requests.removeAll { $0.id == request.id }
         if case .deny(_, true) = decision { interrupted = true }
+        if case .choice(let id) = decision,
+           request.permission.choices.first(where: { $0.id == id })?.kind == .rejectAndStop { interrupted = true }
         session?.respond(to: request.permission, with: decision)
     }
 
