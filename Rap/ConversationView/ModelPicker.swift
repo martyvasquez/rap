@@ -328,7 +328,10 @@ struct ModelPicker: View {
     }
 }
 
-/// An agent's mark: Claude's sparkle in its orange, Codex's hexagon.
+/// An agent's mark: Claude's logo (Anthropic's published SVG, its own
+/// orange) and OpenAI's for Codex (one colour, the text's); a letter for
+/// any other. Marty chose the real marks (2026-12-17), knowing both
+/// companies' guidelines ask for permission first.
 struct AgentGlyph: View {
     let provider: Provider
     var size: CGFloat = 14
@@ -336,10 +339,12 @@ struct AgentGlyph: View {
     var body: some View {
         switch provider.id {
         case "claude":
-            SparkleGlyph().fill(Color(hex: 0xD97757)).frame(width: size * 0.85, height: size * 0.85).frame(width: size, height: size)
+            Image("ClaudeLogo").resizable().interpolation(.high).scaledToFit()
+                .frame(width: size * 0.9, height: size * 0.9).frame(width: size, height: size)
         case "codex":
-            Image(systemName: "hexagon").font(.system(size: size * 0.8, weight: .medium)).foregroundStyle(Theme.text)
-                .frame(width: size, height: size)
+            Image("OpenAILogo").resizable().renderingMode(.template).interpolation(.high).scaledToFit()
+                .foregroundStyle(Theme.text)
+                .frame(width: size * 0.95, height: size * 0.95).frame(width: size, height: size)
         default:
             Text(String(provider.agentName.prefix(1))).font(.system(size: size * 0.7, weight: .semibold)).foregroundStyle(Theme.text)
                 .frame(width: size, height: size)
