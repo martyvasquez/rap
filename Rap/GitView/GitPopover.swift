@@ -29,6 +29,10 @@ struct GitPopover: View {
                 } else {
                     note(git.unpushedCount > 0 || git.behind > 0 ? "No changes to commit" : "No changes")
                 }
+                if git.unpushedCount > 0, !git.unpushed.isEmpty {
+                    sectionLabel("Commits to Push", count: git.unpushedCount).padding(.top, 4)
+                    commits
+                }
                 if let error = git.actionError {
                     ScrollView {
                         Text(error).font(Theme.codeSmall).foregroundStyle(Theme.error).textSelection(.enabled)
@@ -48,6 +52,7 @@ struct GitPopover: View {
             git.draftMessage()
             messageFocused = true
         }
+        .onChange(of: git.unpushed) { FloatingPanel.shared.fitToContent() }
         .onChange(of: git.files) {
             FloatingPanel.shared.fitToContent()
             git.draftMessage()
@@ -152,6 +157,57 @@ struct GitPopover: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: 280)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Commits
+
+    /// The commits a push would send, newest first, as in Toasty: the
+    /// subject and the short hash; "+N more" past the ones read
+    /// (`GitChanges.unpushedLimit`).
+    private var commits: some View {
+        ScrollView {
+            VStack(spacing: 1) {
+                ForEach(git.unpushed) { commit in
+                    HStack(spacing: 8) {
+                        Text(commit.subject).font(Theme.control).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 8)
+                        Text(commit.hash).font(Theme.codeSmall).foregroundStyle(Theme.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                    .help("\(commit.subject)\n\(commit.hash) · committed \(Self.ago(commit.date)), not pushed yet")
+                    .contextMenu {
+                        Button("Copy Hash") { Self.copy(commit.hash) }
+                        Button("Copy Message") { Self.copy(commit.subject) }
+                    }
+                }
+                let more = git.unpushedCount - git.unpushed.count
+                if more > 0 {
+                    Text("+\(more) more").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.secondary)
+                        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 200)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        return f
+    }()
+
+    private static func ago(_ date: Date) -> String {
+        Date().timeIntervalSince(date) < 60 ? "just now" : relative.localizedString(for: date, relativeTo: Date())
+    }
+
+    private static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     // MARK: The message
