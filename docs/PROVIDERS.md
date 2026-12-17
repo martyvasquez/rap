@@ -369,6 +369,21 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   checked yet). Agent marks are Rap's own glyphs, not the companies' logos.
 - **P5. ACP adapter**, with Antigravity as its first user (installed
   here), then Gemini CLI and Grok Build as descriptors and gates.
+  **Gate: PASS** on Antigravity 1.6.0, 2026-12-17, 14/14
+  (`gate/acp-gate.swift`, generic over any ACP agent by its command;
+  output in `gate/acp-results-antigravity-1.6.0.txt`; the session as
+  `Tests/AgentTests/Fixtures/acp-antigravity-1.6.0.jsonl`). Found:
+  protocol 1; it can load, resume, list, close and fork sessions (fork:
+  the whole session, no cut point); image and audio prompts; models,
+  thinking level (Low to Extra) and mode (Default, Accept edits, Auto,
+  Plan) as config options, each changed with `session/set_config_option`;
+  permission requests offer allow once and reject once; `session/cancel`
+  ends the turn with stop reason `cancelled`; `session/load` replays the
+  history as updates (user and agent message chunks, tool calls, thought
+  chunks); replies come in few, large chunks; closing stdin ends it
+  cleanly. Its session info names the account's tier (free "Starter
+  Quota" here) with an upgrade link carrying account ids: left out of the
+  recording.
 
 ### P1 as built (2026-12-17)
 

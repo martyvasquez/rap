@@ -1,0 +1,34 @@
+     23ms  agent: ~/.local/bin/agy acp
+     23ms  project: /tmp/acp-gate
+     25ms  — initialize
+     89ms  PASS  initialize  (protocol 1, Antigravity ACP Server 1.6.0)
+     89ms        capabilities: loadSession 1, session ["additionalDirectories", "close", "fork", "list", "load", "resume"], prompts ["embeddedContext": 1, "image": 1, "audio": 1]
+     89ms  — session
+   1217ms  PASS  session/new  (config options ["model", "thought_level", "mode"], modes ["default", "accept-edits", "auto", "plan"])
+   1217ms  — prompt, streamed reply
+   5464ms  PASS  session/prompt, streamed reply  (stop end_turn, 1 chunks, reply "HELLO", updates ["agent_message_chunk", "available_commands_update", "session_info_update", "usage_update"])
+   5465ms  — permission: allow
+  10274ms        permission: touch allowed.txt → allow
+  15040ms  PASS  permission allowed  (offered ["allow_once", "reject_once"], tools ["execute"], file written)
+  15040ms  — permission: deny
+  19555ms        permission: touch denied.txt → deny
+  19562ms  PASS  permission denied  (offered ["allow_once", "reject_once"], file not written)
+  19562ms  — cancel
+  24215ms  PASS  session/cancel  (stop cancelled after 2 chunks)
+  34390ms  PASS  session continues after cancel  (reply "AFTER")
+  34390ms  — config options (thought level, mode)
+  34398ms  PASS  set_config_option thought level  (now low)
+  34401ms  PASS  set_config_option mode  (now plan)
+  34403ms  — image
+  38989ms  PASS  image prompt  (reply "Blue")
+  38989ms  — fork
+  44565ms  PASS  session/fork  (fork 2538a3f5, reply "HELLO")
+  44565ms  — shutdown
+  44734ms  PASS  clean shutdown  (stdin closed)
+  44735ms  PASS  no orphaned processes  (0 descendant(s))
+  44735ms  — load in a new process
+  52358ms  PASS  session/load replays history and continues  (replayed ["user_message_chunk": 6, "agent_message_chunk": 5, "tool_call": 2, "agent_thought_chunk": 1], reply "allowed.txt")
+
+14/14 checks passed
+
+GATE: PASS
