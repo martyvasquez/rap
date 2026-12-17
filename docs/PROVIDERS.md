@@ -426,6 +426,34 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
   T3 Code's old Grok adapter launched with `--permission-mode default`,
   which wouldn't have helped. Logo: Grok's mark, one colour, from T3
   Code's model picker.
+  More of Grok's ways, found in the probes and its docs:
+  - **A denial ends the turn.** Answering a permission request with a
+    reject ends the turn (stop reason `cancelled`); Grok doesn't carry on
+    and say so. Rap shows the turn as ended, with no error.
+  - **"Don't ask again" outlives the tab.** Grok keeps an always-allow (or
+    always-reject) answer for the project, in its own store: later
+    sessions in that folder, Rap's or a terminal's, follow it. Grok lists
+    its "always" choice first; the card pre-selects allow once.
+  - **One process per conversation (`--no-leader`).** Grok can share a
+    "leader" process between clients; a session there outlives its
+    client, ignores launch flags, and comes back asking after the leader
+    restarts. Its own process means closing stdin stops the turn and the
+    mode Rap sets is the one in force.
+  - **Grok's own messages are ignored.** Alongside ACP it sends many of
+    its own (`_x.ai/session_notification` with usage and hooks,
+    `_x.ai/queue/changed`, `_x.ai/sessions/changed`, …). Rap reads only
+    ACP's, so context use isn't shown: it's in those.
+  - **Claude Code's settings don't get past Rap's Ask** (probed
+    2026-12-17, Grok 1.0.112, a stand-in home holding only a stand-in
+    `~/.claude/settings.json`; Grok ignores `CLAUDE_CONFIG_DIR`). With
+    Rap's Ask set, Grok asked, and a denial kept the file unwritten, for
+    each of: `defaultMode` `auto`, `bypassPermissions` and `acceptEdits`,
+    and an `allow` rule for the command (`Bash(echo:*)`, `Bash(echo *)`).
+    Grok's source applies allow rules without asking only in auto mode.
+    Without Rap's message the stand-in's mode decided (`default` asked),
+    so choosing Bypass permissions for Claude in Settings doesn't change
+    Grok in Rap. Not probed: allow rules in Grok's own config, or a
+    trusted project's `.claude` files.
 
 ### P1 as built (2026-12-17)
 
