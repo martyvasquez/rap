@@ -1,0 +1,49 @@
+     34ms  agent: ~/.local/bin/grok agent --no-leader stdio
+     34ms  project: <project>
+     36ms  — initialize
+    638ms  PASS  initialize  (protocol 1, ? )
+    639ms        capabilities: loadSession 1, session ["close", "list", "resume"], prompts ["image": 1, "audio": 0, "embeddedContext": 1]
+    639ms  — session
+    815ms  PASS  session/new  (config options ["model", "thought_level"], modes [])
+   1344ms        Grok mode → ask
+   1344ms  — prompt, streamed reply
+   2764ms  PASS  session/prompt, streamed reply  (stop end_turn, 1 chunks, reply "HELLO", updates ["agent_message_chunk", "available_commands_update"])
+   2764ms  — permission: allow
+   4918ms        permission: Execute `echo ok > allowed.txt` → allow-once
+   7246ms  PASS  permission allowed  (offered ["allow_always", "allow_once", "reject_once", "reject_always"], tools ["other"], file written)
+   7246ms  — permission: deny
+   9237ms        permission: Execute `echo ok > denied.txt` → reject-once
+   9311ms  PASS  permission denied  (offered ["allow_always", "allow_once", "reject_once", "reject_always"], file not written)
+   9311ms  — Grok: the mode holds, and each mode
+  10956ms        permission: Execute `echo ok > again.txt` → allow-once
+  11979ms  PASS  Grok: a later turn still asks (allowed)  (offered ["allow_always", "allow_once", "reject_once", "reject_always"], file written)
+  12515ms        Grok mode → always approve
+  15232ms  PASS  Grok: always approve runs without asking  (offered [], file written)
+  15768ms        Grok mode → auto
+  22447ms  PASS  Grok: auto doesn't ask the client (its reviewer decides)  (offered [], file written)
+  22950ms        Grok mode → ask
+  24221ms        permission: Execute `echo ok > ask-again.txt` → reject-once
+  24294ms  PASS  Grok: back to ask asks again (denied)  (offered ["allow_always", "allow_once", "reject_once", "reject_always"], file not written)
+  24295ms  — cancel
+  25671ms  PASS  session/cancel  (stop cancelled after 57 chunks)
+  26926ms  PASS  session continues after cancel  (reply "AFTER")
+  26926ms  — config options (thought level, mode)
+  26929ms  PASS  set_config_option thought level  (now xhigh)
+  26929ms  SKIP  set_config_option mode  (no mode option)
+  26929ms  — image
+  28338ms  PASS  image prompt  (reply "Blue")
+  28338ms  — fork
+  28338ms  SKIP  session/fork  (not offered)
+  28338ms  — shutdown
+  29350ms  PASS  clean shutdown  (stdin closed)
+  29350ms  PASS  no orphaned processes  (0 descendant(s))
+  29350ms  — load in a new process
+  32383ms  PASS  session/load replays history and continues  (replayed ["available_commands_update": 1, "agent_thought_chunk": 3, "user_message_chunk": 11, "agent_message_chunk": 14, "tool_call": 6], reply "allowed.txt")
+  38061ms  INFO  Grok: a loaded session, before the mode is set again: didn't ask, file written
+  38566ms        Grok mode → ask
+  40406ms        permission: Execute `echo ok > loaded-ask.txt` → reject-once
+  40472ms  PASS  Grok: a loaded session asks once the mode is set (denied)  (offered ["allow_always", "allow_once", "reject_once", "reject_always"], file not written)
+
+17/17 checks passed
+
+GATE: PASS

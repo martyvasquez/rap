@@ -90,8 +90,14 @@ final class ACPTranslator {
     /// A tool call: its kind, a short name, and its title as the argument
     /// the step's line shows (`Run(touch allowed.txt)`).
     static func call(_ id: String, _ u: JSONObject) -> ToolCall {
-        let kind = toolKind(u["kind"] as? String)
-        let title = u["title"] as? String ?? ""
+        var kind = toolKind(u["kind"] as? String)
+        var title = u["title"] as? String ?? ""
+        // Grok's calls start as "other", titled with the tool's name; the
+        // command is in its raw input.
+        if let command = command(u) {
+            if kind == .other { kind = .execute }
+            title = command
+        }
         let name: String = switch kind {
         case .execute: "Run"
         case .edit: "Edit"
@@ -104,6 +110,12 @@ final class ACPTranslator {
         default: (u["name"] as? String) ?? "Tool"
         }
         return ToolCall(id: id, name: name, input: ["description": title], kind: kind, title: title)
+    }
+
+    /// A shell command in a call's raw input (Grok's), if any.
+    static func command(_ u: JSONObject) -> String? {
+        guard let c = (u["rawInput"] as? JSONObject)?["command"] as? String, !c.isEmpty else { return nil }
+        return c
     }
 
     static func toolKind(_ s: String?) -> ToolKind {

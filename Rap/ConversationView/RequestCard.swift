@@ -213,6 +213,8 @@ private struct ChoicesCard: View {
             ChoiceList(choices: choices, selected: $selected, onEscape: reject)
             Hints(items: ["↑↓ choose", "⏎ confirm", "esc decline"])
         }
+        // ⏎ allows once, never "always" (Grok lists that first).
+        .onAppear { selected = p.choices.firstIndex { $0.kind == .allowOnce } ?? 0 }
     }
 
     private var choices: [Choice] {
