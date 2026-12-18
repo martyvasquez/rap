@@ -11,6 +11,7 @@ import AppKit
 ///   -RapDebugPerf 4                                   conversations at once
 ///   -RapDebugPerfTurns 50                             prompts to each
 ///   -RapDebugPerfQuit YES                             quit when done
+///   -RapDebugPerfKeep 10                              seconds to leave them open (to look)
 ///
 /// It opens the conversations as tabs in the front project (the first
 /// selected, so it's the one drawn), sends each prompt to all of them,
@@ -53,6 +54,13 @@ enum DebugPerf {
             }
         }
         log(String(format: "worst stall over %d turns: %.0f ms", turns, worst))
+        let keep = UserDefaults.standard.double(forKey: "RapDebugPerfKeep")
+        if keep > 0 {
+            func textViews(_ v: NSView) -> Int { (v is QuoteTextView ? 1 : 0) + v.subviews.reduce(0) { $0 + textViews($1) } }
+            let count = NSApp.windows.compactMap(\.contentView).reduce(0) { $0 + textViews($1) }
+            log("open for a look: \(count) text views in the window")
+            try? await Task.sleep(nanoseconds: UInt64(keep * 1e9))
+        }
         for tab in tabs { project.close(tab) }
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         log(String(format: "done: tabs closed, footprint %.0f MB", footprintMB()))

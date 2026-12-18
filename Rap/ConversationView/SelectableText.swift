@@ -76,7 +76,8 @@ struct ReplyTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ v: QuoteTextView, context: Context) {
-        if v.textStorage?.isEqual(to: text) == false { v.textStorage?.setAttributedString(text) }
+        // Only what changed: a reply streaming in keeps the rest's layout.
+        if let storage = v.textStorage { Markdown.replaceChanged(storage, with: text) }
         update(v)
     }
 
@@ -92,14 +93,19 @@ struct ReplyTextView: NSViewRepresentable {
         // No width offered (SwiftUI asking for an ideal size): the reply
         // column's, so heights are right from the first layout and the
         // transcript opens scrolled to its end.
+        // The container's size is set only when it changes: setting it, even
+        // to the same size, throws the layout away, and every row is asked
+        // its size whenever any row changes (docs/PERFORMANCE.md).
         if !wraps {
-            container.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            let size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            if container.containerSize != size { container.containerSize = size }
             layout.ensureLayout(for: container)
             let used = layout.usedRect(for: container)
             return CGSize(width: ceil(used.width), height: ceil(used.height))
         }
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? (Theme.column - 22)
-        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        let size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        if container.containerSize != size { container.containerSize = size }
         layout.ensureLayout(for: container)
         let used = layout.usedRect(for: container)
         return CGSize(width: width, height: ceil(used.height))
@@ -170,7 +176,7 @@ final class QuoteTextView: NSTextView, NSTextViewDelegate {
         let ranges = groupRange.map { [$0] } ?? selectedRanges.map(\.rangeValue)
         return ranges
             .filter { $0.length > 0 && NSMaxRange($0) <= storage.length }
-            .map { storage.attributedSubstring(from: $0).string }
+            .map { Markdown.plainText(storage.attributedSubstring(from: $0)) }
     }
 
     /// What's selected: across the transcript's text views, top to bottom,
@@ -380,10 +386,51 @@ extension Markdown {
         ])
     }
 
+    /// A run of text blocks as one text view's text (MarkdownBlocks.swift).
+    static func nsText(_ blocks: [Block], root: String?) -> NSAttributedString {
+        compose(blocks, font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), markerColor: NSColor(hex: 0x0A84FF)) { block in
+            switch block {
+            case .heading(_, let s): nsInline(s, color: .white, bold: true, root: root)
+            case .paragraph(let s), .item(_, _, let s): nsInline(s, root: root)
+            default: NSAttributedString()
+            }
+        }
+    }
+
+    /// `nsInline`'s results, by text, style and folder: a reply is drawn
+    /// again for each piece of it that streams in, and styling its
+    /// paragraphs (with a disk check for each word that might be a file
+    /// path) was much of that (docs/PERFORMANCE.md). Kept 30 s, so a path
+    /// to a file made later becomes a link soon after; bounded by the
+    /// text it holds.
+    private final class Styled {
+        let text: NSAttributedString
+        let made = Date()
+        init(_ text: NSAttributedString) { self.text = text }
+    }
+
+    private static let styled: NSCache<NSString, Styled> = {
+        let cache = NSCache<NSString, Styled>()
+        cache.totalCostLimit = 2_000_000
+        return cache
+    }()
+
     /// Inline Markdown as AppKit text, in the design's colours: 13/22 SF
     /// Mono, bold in white, code in light blue, links in the link blue.
     static func nsInline(_ text: String, color: NSColor = NSColor(hex: 0xDFE0E0), bold: Bool = false,
                          root: String? = nil) -> NSAttributedString {
+        let c = color.usingColorSpace(.sRGB)
+        let colorKey = c.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent),\($0.alphaComponent)" } ?? color.description
+        let key = "\(colorKey)\u{1}\(bold)\u{1}\(root ?? "")\u{1}\(text)" as NSString
+        if let hit = styled.object(forKey: key), Date().timeIntervalSince(hit.made) < 30 { return hit.text }
+        let made = styleInline(text, color: color, bold: bold, root: root)
+        // A block this long is almost always one still streaming in: it would
+        // be stored at every length it passes through.
+        if text.utf16.count <= 8_000 { styled.setObject(Styled(made), forKey: key, cost: text.utf16.count) }
+        return made
+    }
+
+    private static func styleInline(_ text: String, color: NSColor, bold: Bool, root: String?) -> NSAttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let parsed = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         let regular = NSFont.monospacedSystemFont(ofSize: 13, weight: bold ? .semibold : .regular)
