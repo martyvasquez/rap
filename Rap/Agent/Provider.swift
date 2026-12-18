@@ -4,9 +4,9 @@ import Foundation
 /// what it is, what it can do, and how to start it. Everything that differs
 /// between providers and isn't the protocol itself lives here, so adding one
 /// is a descriptor and an adapter, and the views ask `capabilities` rather
-/// than which provider it is. Claude Code is the only one so far.
+/// than which provider it is. `Providers.all` lists them.
 protocol Provider: AnyObject {
-    /// Saved with each tab: "claude", later "codex", "antigravity"…
+    /// Saved with each tab: "claude", "codex", "antigravity", "grok".
     var id: String { get }
     /// The agent, in sentences: "Ask Claude to make changes".
     var agentName: String { get }

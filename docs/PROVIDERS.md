@@ -1,10 +1,9 @@
 # Providers: more than one agent in Rap
 
-Written 2026-12-17, not started; thinking ahead before any code. Decisions
-at the end. Rap's
-conversations run on Claude Code today. Codex comes next
-([`CODEX.md`](CODEX.md) has its protocol details), and others after it:
-Gemini/Antigravity, Grok, maybe more. This document is:
+Written 2026-12-17 as a plan, before any code; since built. Rap's
+conversations now run on Claude Code, Codex ([`CODEX.md`](CODEX.md) has
+its protocol details), Antigravity and Grok Build (section 0 has the
+current state). Decisions at the end. This document is:
 
 1. **The inventory:** every conversation feature Rap has with Claude, as
    the pass criteria for any provider (or the list of what it can't do).
@@ -14,6 +13,76 @@ Gemini/Antigravity, Grok, maybe more. This document is:
 A "provider" here is an agent program Rap drives (Claude Code, Codex,
 Antigravity's `agy`), not a model vendor: one provider can offer several
 companies' models.
+
+## 0. How it stands now (2026-12-17)
+
+The rest of this document is the plan as written and the log of building
+it. This section is the current state: what exists, where it lives, and
+what to touch to add or remove a provider. Keep it current.
+
+### The providers
+
+| Provider | Id | Protocol | Its own code (`Rap/Agent/`) | Gate (`gate/`) | Tests (`Tests/AgentTests/`) |
+|---|---|---|---|---|---|
+| Claude Code | `claude` | stream-json + control requests | `ClaudeProvider` (in `Provider.swift`), `ClaudeCodeSession`, `ClaudeTranslator`, `ClaudeHistory`, `ClaudeEnvironment` | `gate.swift` | `ClaudeCodeSessionTests`, `ClaudeTranslatorTests`, `LiveClaudeTests`, replays |
+| Codex | `codex` | app-server (JSON-RPC) | `CodexProvider` (in `Provider.swift`), `CodexSession`, `CodexTranslator`, `CodexHistory` | `codex-gate.swift` | `CodexTests` |
+| Antigravity | `antigravity` | ACP | the descriptor `ACPProvider.antigravity` | `acp-gate.swift` | `ACPTests` |
+| Grok Build | `grok` | ACP | the descriptor `ACPProvider.grok` | `acp-gate.swift` | `ACPTests` |
+
+Every ACP provider shares `ACPProvider`, `ACPSession`, `ACPHistory` (all
+in `ACPSession.swift`) and `ACPTranslator`; one more ACP agent is a
+descriptor, a gate run and a logo. Codex and ACP share `JSONRPCClient`.
+
+### The shared layer (`Rap/Agent/`)
+
+- **`Provider.swift`:** the `Provider` protocol (the descriptor: id,
+  names, `capabilities`, `modes`, `check`, `makeSession`, history, default
+  mode), `AgentCapabilities`, `AgentMode`, `ProviderCheck`, and
+  **`Providers`, the registry**: `Providers.all` is the only list of
+  providers, and `Providers.provider(id:)` finds a saved tab's (no id:
+  `claude`). `UnknownProvider` stands in for an id this build doesn't know.
+- **`AgentSession.swift`:** the runtime interface every adapter implements
+  (start, send, interrupt, respond, set model, effort or mode…), with
+  `AgentEvent`, `AgentInfo`, and the permission types.
+  `PermissionRequest` is neutral now (`kind`, `summary`, `diff`, and the
+  provider's own `choices`, answered with `.choice(id)`); Claude's fields
+  (tool name and input, rule suggestions) remain beside them for its card.
+- **`AgentUpdate.swift`:** what an agent reports, in Rap's terms. Each
+  adapter's translator turns its protocol into these; `Conversation`
+  (`Rap/Conversation/ConversationUpdates.swift`) reads nothing else.
+- **`AgentTransport.swift`** (the process and its pipes) and
+  **`AgentSettingsFile.swift`** (writing an agent's default mode).
+
+### Where the rest of Rap names a provider
+
+The views ask `capabilities`, not which provider it is, except in these
+places. Adding or removing a provider means visiting each:
+
+| Where | What |
+|---|---|
+| `Rap/ConversationView/ModelPicker.swift` (the logo `switch`) | each provider's logo, by id; the images are `ClaudeLogo`, `OpenAILogo`, `GrokLogo`, `AntigravityLogo` in `Assets.xcassets` |
+| `Rap/Window/NewTabView.swift` (`key`) | the new-tab key: the id's first letter, except Codex's `x` |
+| `Rap/App/SettingsWindow.swift` (`builtIn`, settings file) | the built-in default mode (Claude `default`, others `auto`); which settings file to open (Codex's or Claude's) |
+| `Rap/App/AppDelegate.swift` | `CodexHistory.shared.stop()` on quit; the debug launch falls back to Claude |
+
+### What ties Rap to Claude Code
+
+Claude is the fallback provider (`Providers.provider(id:)`,
+`Conversation`, `Project`, `AgentStatus`) and its code is used outside
+conversations:
+
+- **`ClaudeEnvironment`** resolves the user's login-shell environment and
+  finds binaries. Despite its name, every provider's check (`AgentStatus`)
+  and git (`AppDelegate`, `GitChanges`) use it.
+- **`CommitDrafter`** drafts commit messages with a one-off `claude -p`.
+- **`ClaudeSetup`** checks Claude Code at every launch (installed, recent
+  enough, signed in) and covers the window until it's fixed, unless
+  Claude Code is turned off or another provider that's turned on is ready.
+
+So removing Codex or an ACP provider is local (its files or descriptor,
+its entry in `Providers.all`, the table above, its tests and gate);
+removing Claude would also need a new default provider, a neutral
+environment helper, and another way to draft commits.
 
 ## 1. The inventory: what a provider must pass
 
@@ -458,7 +527,8 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
 ### P1 as built (2026-12-17)
 
 - `Provider` (`Rap/Agent/Provider.swift`): id, names, capabilities,
-  modes, `makeSession`, `history`. `ClaudeProvider` is the only one.
+  modes, `makeSession`, `history`. `ClaudeProvider` was the only one then
+  (section 0 has them all).
 - `AgentUpdate` (`Rap/Agent/AgentUpdate.swift`): what an agent reports, in
   Rap's terms. `Conversation` reads only these
   (`ConversationUpdates.swift`), live and from history.
