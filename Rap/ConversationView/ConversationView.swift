@@ -330,8 +330,10 @@ struct Composer: View {
     @Environment(\.switchAgentAction) private var switchAgent
     /// Full width: a box across the panel (the margins are the caller's).
     var docked = false
-    @FocusState private var focused: Bool
     @State private var dropping = false
+    @State private var editorHeight = ComposerEditor.lineHeight
+    /// Bumped to give the editor the keyboard (on appearing).
+    @State private var focusBump = 0
     /// The slash menu's highlighted row, and the draft Esc closed it for.
     @State private var slashIndex = 0
     @State private var slashDismissed: String?
@@ -345,63 +347,19 @@ struct Composer: View {
             }
             if !conversation.quotes.isEmpty { ComposerQuotes(conversation: conversation) }
             if !conversation.attachments.isEmpty { attachments }
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 Text("❯").foregroundStyle(Theme.accent).font(Theme.content)
-                TextField("", text: $conversation.draft, prompt: placeholder, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(Theme.content)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1...12)
-                    .focused($focused)
-                    .onSubmit { conversation.submit() }
-                    // ⇧⏎: a new line where the caret is, rather than send.
-                    .onKeyPress(.return, phases: .down) { press in
-                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
-                            complete(m[min(slashIndex, m.count - 1)], run: true)
-                            return .handled
+                    .frame(height: ComposerEditor.lineHeight)
+                ComposerEditor(text: $conversation.draft, height: $editorHeight,
+                               focusToken: conversation.composerFocus + focusBump,
+                               onKey: key, onImages: { conversation.attachments.append(contentsOf: $0) },
+                               onDropping: { dropping = $0 })
+                    .frame(height: editorHeight)
+                    .overlay(alignment: .topLeading) {
+                        if conversation.draft.isEmpty {
+                            placeholder.font(Theme.content).lineLimit(1).allowsHitTesting(false)
                         }
-                        guard press.modifiers.contains(.shift) else { return .ignored }
-                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor {
-                            editor.insertNewlineIgnoringFieldEditor(nil)
-                        } else {
-                            conversation.draft += "\n"
-                        }
-                        return .handled
                     }
-                    .onKeyPress(.upArrow) {
-                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
-                        slashIndex = (min(slashIndex, m.count - 1) - 1 + m.count) % m.count
-                        return .handled
-                    }
-                    .onKeyPress(.downArrow) {
-                        guard let m = slashMatches, !m.isEmpty else { return .ignored }
-                        slashIndex = (min(slashIndex, m.count - 1) + 1) % m.count
-                        return .handled
-                    }
-                    .onKeyPress(.escape) {
-                        if slashMatches != nil { slashDismissed = conversation.draft; return .handled }
-                        guard conversation.phase == .working else { return .ignored }
-                        conversation.interrupt()
-                        return .handled
-                    }
-                    .onKeyPress(.tab, phases: .down) { press in
-                        if press.modifiers.contains(.shift) {
-                            conversation.cyclePermissionMode()
-                            return .handled
-                        }
-                        if press.modifiers.isEmpty, let m = slashMatches, !m.isEmpty {
-                            complete(m[min(slashIndex, m.count - 1)])
-                            return .handled
-                        }
-                        // Tab takes the suggestion, the caret at its end.
-                        guard press.modifiers.isEmpty, suggestion != nil else { return .ignored }
-                        conversation.acceptSuggestion()
-                        DispatchQueue.main.async {
-                            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
-                        }
-                        return .handled
-                    }
-                    .onPasteCommand(of: [.image, .fileURL]) { providers in load(providers) }
             }
             HStack(spacing: 4) {
                 // No key hints: the controls' tooltips name their keys.
@@ -423,10 +381,48 @@ struct Composer: View {
             .padding(.leading, 16)
         }
         .modifier(ComposerChrome(docked: docked, dropping: dropping))
+        // The whole box takes a drop, its padding included (the text takes
+        // its own: ComposerEditor).
+        .contentShape(RoundedRectangle(cornerRadius: Theme.panelRadius))
         .onDrop(of: [.image, .fileURL], isTargeted: $dropping) { load($0); return true }
-        .onAppear { focused = true }
-        .onChange(of: conversation.composerFocus) { focused = true }
+        .onAppear { focusBump += 1 }
         .onChange(of: conversation.draft) { slashIndex = 0 }
+    }
+
+    /// A key in the editor: the slash menu's, sending, stopping, the
+    /// suggestion, the mode. False: the editor does its usual.
+    private func key(_ k: ComposerKey) -> Bool {
+        switch k {
+        case .submit:
+            if let m = slashMatches, !m.isEmpty {
+                complete(m[min(slashIndex, m.count - 1)], run: true)
+            } else {
+                conversation.submit()
+            }
+            return true
+        case .up, .down:
+            guard let m = slashMatches, !m.isEmpty else { return false }
+            let step = k == .up ? -1 : 1
+            slashIndex = (min(slashIndex, m.count - 1) + step + m.count) % m.count
+            return true
+        case .escape:
+            if slashMatches != nil { slashDismissed = conversation.draft; return true }
+            guard conversation.phase == .working else { return false }
+            conversation.interrupt()
+            return true
+        case .tab:
+            if let m = slashMatches, !m.isEmpty {
+                complete(m[min(slashIndex, m.count - 1)])
+                return true
+            }
+            // Tab takes the suggestion (the caret at its end).
+            guard suggestion != nil else { return false }
+            conversation.acceptSuggestion()
+            return true
+        case .backtab:
+            conversation.cyclePermissionMode()
+            return true
+        }
     }
 
     // MARK: Slash commands
@@ -452,9 +448,6 @@ struct Composer: View {
             return
         }
         conversation.draft = "/" + c.name + " "
-        DispatchQueue.main.async {
-            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
-        }
     }
 
     /// Claude Code's guess at the next prompt, while the composer is empty
