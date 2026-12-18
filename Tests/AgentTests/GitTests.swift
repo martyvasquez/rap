@@ -156,6 +156,108 @@ import Testing
         #expect(lastSubject() == "first")
     }
 
+    /// The staged content changed after the list was read (restaged from a
+    /// terminal), though the file's status reads the same (MM): nothing is
+    /// committed. An unstaged edit alone still doesn't stop a staged commit.
+    @Test func restagingAFileAfterListingStopsTheCommit() async {
+        write("a.txt", "one\nTWO\nthree\n")
+        sh("git add a.txt")
+        write("a.txt", "one\nTWO\nthree\nwip\n")
+        let git = await read()
+        write("a.txt", "one\nTWO\nTHREE\n")
+        sh("git add a.txt")
+        write("a.txt", "one\nTWO\nTHREE\nwip\n")
+        #expect(await commit(git, "Reviewed one thing") == false)
+        #expect(lastSubject() == "first")
+        #expect(git.actionError?.contains("changed them") == true)
+
+        let reread = await read()
+        write("a.txt", "one\nTWO\nTHREE\nmore wip\n")  // unstaged only
+        #expect(await commit(reread, "Capitalise two and three") == true)
+        #expect(sh("git show HEAD:a.txt") == "one\nTWO\nTHREE\n")
+    }
+
+    /// Waits for `condition` (at most 3 s).
+    private func until(_ condition: () -> Bool) async {
+        for _ in 0..<300 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    /// A draft started for Commit All; a file is staged while it drafts.
+    /// The draft (about everything) is dropped, and one is drafted for
+    /// what Commit Staged takes.
+    @Test func aDraftForChangesThatMovedIsDroppedAndRedrafted() async {
+        write("a.txt", "changed\n")
+        write("new.txt", "new\n")
+        let git = await read()
+        var calls: [(staged: Bool, paths: [String])] = []
+        var release: CheckedContinuation<Void, Never>?
+        git.draftOverride = { _, files, staged in
+            calls.append((staged, files.map(\.path)))
+            if calls.count == 1 {
+                await withCheckedContinuation { release = $0 }
+                return .success("Change a and add new")
+            }
+            return .success("Change a")
+        }
+        git.draftMessage()
+        await until { release != nil }
+        sh("git add a.txt")
+        git.refresh()
+        await until { git.commitScope == .staged }
+        git.draftMessage()  // as the popover asks on a change: busy, so ignored
+        release?.resume()
+        await until { calls.count == 2 && !git.drafting }
+        #expect(calls.count == 2)
+        #expect(calls.last?.staged == true && calls.last?.paths == ["a.txt"])
+        #expect(git.message == "Change a" && git.messageIsDraft)
+    }
+
+    /// The same, with a message typed meanwhile: it's kept, and not redrafted.
+    @Test func aMessageTypedWhileDraftingIsKept() async {
+        write("a.txt", "changed\n")
+        let git = await read()
+        var calls = 0
+        var release: CheckedContinuation<Void, Never>?
+        git.draftOverride = { _, _, _ in
+            calls += 1
+            await withCheckedContinuation { release = $0 }
+            return .success("Drafted")
+        }
+        git.draftMessage()
+        await until { release != nil }
+        git.message = "My own words"
+        git.messageIsDraft = false
+        sh("git add a.txt")
+        git.refresh()
+        await until { git.commitScope == .staged }
+        release?.resume()
+        await until { !git.drafting }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(git.message == "My own words" && calls == 1)
+    }
+
+    /// An untouched draft is cleared once the changes move, so it never
+    /// stands beside a commit it doesn't describe.
+    @Test func aStaleDraftIsClearedWhenTheChangesMove() async {
+        write("a.txt", "changed\n")
+        write("new.txt", "new\n")
+        let git = await read()
+        git.draftOverride = { _, files, _ in .success(files.count == 2 ? "Both" : "Just a") }
+        git.draftMessage()
+        await until { git.message == "Both" }
+        sh("git add a.txt")
+        git.refresh()
+        await until { git.commitScope == .staged }
+        git.draftOverride = { _, _, _ in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return .success("Just a")
+        }
+        git.draftMessage()
+        #expect(git.message.isEmpty && git.drafting)  // "Both" is gone at once
+        await until { !git.drafting }
+        #expect(git.message == "Just a")
+    }
+
     /// Names git would read as patterns or options, or that have a newline.
     @Test func oddFileNamesAreCommittedAsTheyAre() async {
         for name in ["[ab].txt", "star*.txt", "-dash.txt", "line\nbreak.txt", "space d.txt", "ünï.txt"] {

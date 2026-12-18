@@ -55,10 +55,17 @@ extension GitChanges {
     }
 
     /// What a commit of `files` would take, to compare before committing:
-    /// the scope, and each file going in with its kind of change. A file's
-    /// contents may still move (an agent writing it); which files may not.
+    /// the scope, each file going in with its kind of change, and for a
+    /// staged commit the staged content itself (the index's blob), so
+    /// restaging a file is caught even when its status reads the same. A
+    /// working-tree file's contents may still move (an agent writing it);
+    /// that's what Commit All takes, and unstaged edits stay out of Commit
+    /// Staged, so neither stops a commit.
     nonisolated static func commitKey(_ files: [File]) -> [String] {
-        ["\(scope(of: files))"] + committing(files).map { "\($0.status.rawValue) \($0.oldPath ?? "")\u{0} \($0.path)" }
+        let scope = scope(of: files)
+        return ["\(scope)"] + committing(files).map {
+            "\($0.status.rawValue) \($0.oldPath ?? "")\u{0} \($0.path)\u{0} \(scope == .staged ? $0.indexHash ?? "" : "")"
+        }
     }
 
     func push() {

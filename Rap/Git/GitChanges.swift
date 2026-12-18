@@ -23,6 +23,9 @@ final class GitChanges: ObservableObject {
         /// (unstaged), or both (partly staged). A new file is unstaged.
         var staged = false
         var unstaged = true
+        /// The index's blob for it: what a commit of the staged changes
+        /// would record. Restaging the file changes it.
+        var indexHash: String?
 
         var id: String { path }
         var url: URL { URL(fileURLWithPath: root).appendingPathComponent(path) }
@@ -104,6 +107,8 @@ final class GitChanges: ObservableObject {
     @Published var draftError: String?
     /// The changes the last draft was for.
     var draftedFor: String?
+    /// Tests: drafts without `claude` (root, the files, staged only).
+    var draftOverride: (@MainActor (String, [File], Bool) async -> Result<String, Error>)?
 
     nonisolated struct Commit: Identifiable, Equatable, Sendable {
         let hash: String
@@ -284,7 +289,9 @@ final class GitChanges: ObservableObject {
                 files.append(File(path: path, oldPath: oldPath, status: status,
                                   added: c?.0 ?? (status == .deleted ? nil : 0), removed: c?.1 ?? 0, root: root,
                                   staged: !conflicted && xy.first.map { $0 != "." } == true,
-                                  unstaged: conflicted || (xy.count > 1 && xy[1] != ".")))
+                                  unstaged: conflicted || (xy.count > 1 && xy[1] != "."),
+                                  // "1 XY sub mH mI mW hH hI …" (and "2 …"): hI is the eighth field.
+                                  indexHash: conflicted ? nil : String(parts[7])))
             } else if e.hasPrefix("? ") {
                 let path = String(e.dropFirst(2))
                 let url = URL(fileURLWithPath: root).appendingPathComponent(path)

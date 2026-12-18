@@ -4,11 +4,17 @@ import Foundation
 /// one-off `claude -p` on Haiku with no tools, no hooks, no MCP servers and
 /// nothing saved, so it runs nothing of the project's and leaves no session.
 extension GitChanges {
-    /// What the changes are, for knowing whether a draft is still current
-    /// (staging something changes what's committed, so it's a new draft).
+    /// What the commit would take, for knowing whether a draft still
+    /// describes it: the scope and each file going in, by its staged
+    /// content (the index's blob) when only staged changes go in, else by
+    /// its line counts. Staging something, or restaging it, is a new draft;
+    /// unstaged edits that Commit Staged leaves out are not.
     var fingerprint: String {
-        files.map { "\($0.status.rawValue)\($0.staged ? "s" : "")\($0.unstaged ? "u" : "")\($0.path)+\($0.added ?? -1)-\($0.removed ?? -1)" }
-            .joined(separator: "|")
+        let scope = commitScope
+        return "\(scope)|" + committing.map { f in
+            let what = scope == .staged ? (f.indexHash ?? "") : "+\(f.added ?? -1)-\(f.removed ?? -1)"
+            return "\(f.status.rawValue)\(f.oldPath ?? "")>\(f.path)\u{0}\(what)"
+        }.joined(separator: "|")
     }
 
     /// Drafts a message for the current changes, unless one was already
@@ -19,34 +25,52 @@ extension GitChanges {
         if !force {
             guard draftedFor != print else { return }
             guard message.isEmpty || messageIsDraft else { return }
+            // An untouched draft for other changes would read as this
+            // commit's message: cleared until the new one comes.
+            if messageIsDraft { message = ""; messageIsDraft = false; draftedFor = nil }
         }
         drafting = true
         draftError = nil
         let files = committing
         let staged = commitScope == .staged
+        if let draftOverride {
+            Task { finishDraft(await draftOverride(root, files, staged), for: print) }
+            return
+        }
         ClaudeEnvironment.resolve { [weak self] env in
             guard let self else { return }
             guard let claude = env.claude else {
-                self.drafting = false
-                self.draftError = AgentError.notInstalled.errorDescription
+                self.finishDraft(.failure(AgentError.notInstalled), for: print)
                 return
             }
             Task {
                 let result = await Task.detached(priority: .userInitiated) {
                     Self.draft(root: root, files: files, staged: staged, claude: claude, env: env.variables)
                 }.value
-                self.drafting = false
-                switch result {
-                case .success(let text):
-                    // Not if the user started typing while it drafted.
-                    guard self.message.isEmpty || self.messageIsDraft else { return }
-                    self.message = text
-                    self.messageIsDraft = true
-                    self.draftedFor = print
-                case .failure(let error):
-                    self.draftError = error.localizedDescription
-                }
+                self.finishDraft(result, for: print)
             }
+        }
+    }
+
+    /// A draft is back. If what the commit takes changed while it was
+    /// drafted (something staged, a file added), it describes something
+    /// else: dropped, and drafted again for what's there now (unless the
+    /// user has typed their own message meanwhile).
+    private func finishDraft(_ result: Result<String, Error>, for print: String) {
+        drafting = false
+        guard fingerprint == print else {
+            draftMessage()
+            return
+        }
+        switch result {
+        case .success(let text):
+            // Not if the user started typing while it drafted.
+            guard message.isEmpty || messageIsDraft else { return }
+            message = text
+            messageIsDraft = true
+            draftedFor = print
+        case .failure(let error):
+            draftError = error.localizedDescription
         }
     }
 

@@ -253,7 +253,13 @@ struct GitPopover: View {
                 .foregroundStyle(Theme.secondary)
                 .help(git.draftError ?? "")
             }
-            TextField("", text: Binding(get: { git.message }, set: { git.message = $0; git.messageIsDraft = false }),
+            // Only a real edit makes it the user's own: the field can write back
+            // the text it was given (on focus), which isn't one.
+            TextField("", text: Binding(get: { git.message }, set: { text in
+                guard text != git.message else { return }
+                git.message = text
+                git.messageIsDraft = false
+            }),
                       prompt: Text("Commit message").foregroundStyle(Theme.faint), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Theme.control)
