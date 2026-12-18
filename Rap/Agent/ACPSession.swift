@@ -39,6 +39,7 @@ final class ACPSession: AgentSession {
         rpc.onNotification = { [weak self] in self?.notification($0, $1) }
         rpc.onRequest = { [weak self] in self?.agentRequest($0, $1, id: $2) }
         rpc.onExit = { [weak self] status, stderr in self?.exited(status, stderr) }
+        rpc.onWriteFailed = { [weak self] in self?.onEvent?(.update(.error($0))) }
     }
 
     // MARK: AgentSession

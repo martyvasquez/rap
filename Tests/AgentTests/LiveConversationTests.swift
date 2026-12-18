@@ -105,7 +105,7 @@ final class RecordingTransport: AgentTransport {
 
     var isRunning: Bool { inner.isRunning }
     func start() throws { try inner.start() }
-    func write(_ line: Data) { inner.write(line) }
+    func write(_ line: Data) throws { try inner.write(line) }
     func closeInput() { inner.closeInput() }
     func signal(_ sig: Int32) { inner.signal(sig) }
 }

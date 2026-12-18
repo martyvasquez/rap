@@ -22,10 +22,11 @@ final class ProjectStore: ObservableObject {
         var windows: [SavedWindow]
     }
 
-    private let fileURL: URL = {
+    /// Never written over if it exists but won't load (StateFile.swift).
+    let file: StateFile = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let name = Bundle.main.bundleIdentifier ?? "com.martyvasquez.rap"
-        return base.appendingPathComponent(name, isDirectory: true).appendingPathComponent("state.json")
+        return StateFile(url: base.appendingPathComponent(name, isDirectory: true).appendingPathComponent("state.json"))
     }()
 
     private var saveScheduled = false
@@ -33,8 +34,7 @@ final class ProjectStore: ObservableObject {
     // MARK: Loading and saving
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+        guard let snap = file.load(Snapshot.self) else { return }
         groups = snap.groups
         projects = snap.projects.map(Project.init(saved:))
         savedWindows = snap.windows
@@ -52,10 +52,7 @@ final class ProjectStore: ObservableObject {
         if let windows { savedWindows = windows }
         let snap = Snapshot(groups: groups, projects: projects.map(\.saved), windows: savedWindows)
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(snap).write(to: fileURL, options: .atomic)
+            try file.save(snap)
         } catch {
             NSLog("Rap: could not save state: \(error)")
         }

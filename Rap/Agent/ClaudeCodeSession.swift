@@ -129,8 +129,14 @@ final class ClaudeCodeSession: AgentSession {
         if !text.isEmpty { content.append(["type": "text", "text": text]) }
         let body: Any = content.count == 1 && images.isEmpty ? text : content
         translator.sending(text, uuid: uuid)
-        write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
-               "message": ["role": "user", "content": body]])
+        if let error = write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
+                              "message": ["role": "user", "content": body]]), isRunning {
+            // Not delivered: say so, rather than wait for a reply that won't
+            // come. The prompt isn't waiting any more either.
+            onEvent?(.update(.promptTakenUp(id: uuid)))
+            onEvent?(.update(.error(Self.notSent(error))))
+            onEvent?(.update(.turnEnded(error: nil)))
+        }
     }
 
     /// As /rename in the CLI; its echo, output and result aren't shown.
@@ -221,7 +227,10 @@ final class ClaudeCodeSession: AgentSession {
         let subtype = body["subtype"] as? String ?? "request"
         let box: JSONBox = try await withCheckedThrowingContinuation { c in
             waiting[id] = c
-            write(["type": "control_request", "request_id": id, "request": body])
+            if let error = write(["type": "control_request", "request_id": id, "request": body]) {
+                waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(Self.notSent(error)))
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.timedOut(subtype))
             }
@@ -229,9 +238,25 @@ final class ClaudeCodeSession: AgentSession {
         return box.value
     }
 
-    private func write(_ obj: JSONObject) {
-        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
-        transport.write(data)
+    /// Sends `obj`; the reason if it couldn't be.
+    @discardableResult
+    private func write(_ obj: JSONObject) -> Error? {
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return nil }
+        do {
+            try transport.write(data)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// An answer that couldn't be sent: shown, since Claude Code is left waiting.
+    private func reply(_ obj: JSONObject) {
+        if let error = write(obj), isRunning { onEvent?(.update(.error(Self.notSent(error)))) }
+    }
+
+    static func notSent(_ error: Error) -> String {
+        "Couldn’t send to Claude Code: \(error.localizedDescription)."
     }
 
     // MARK: Reading
@@ -283,10 +308,10 @@ final class ClaudeCodeSession: AgentSession {
         case "request_user_dialog":
             break  // no handler: the SDK stays silent too
         case "elicitation":
-            write(["type": "control_response",
+            reply(["type": "control_response",
                    "response": ["subtype": "success", "request_id": id, "response": ["action": "decline"]]])
         default:
-            write(["type": "control_response",
+            reply(["type": "control_response",
                    "response": ["subtype": "error", "request_id": id, "error": "Unsupported control request: \(subtype)"]])
         }
     }
@@ -306,7 +331,7 @@ final class ClaudeCodeSession: AgentSession {
         }
         // The SDK adds the tool use's id to every answer.
         if let toolUseID = request.toolUseID { reply["toolUseID"] = toolUseID }
-        write(["type": "control_response", "response": ["subtype": "success", "request_id": request.id, "response": reply]])
+        self.reply(["type": "control_response", "response": ["subtype": "success", "request_id": request.id, "response": reply]])
     }
 
     // MARK: Exit

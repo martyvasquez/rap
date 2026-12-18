@@ -24,7 +24,12 @@ struct GitPopover: View {
                 branchLabel
                 if !git.files.isEmpty {
                     messageField.padding(.top, 4)
-                    sectionLabel("Changes", count: git.files.count).padding(.top, 4)
+                    if git.commitScope == .staged {
+                        // Only what's staged goes in: say so, and how much of the list that is.
+                        sectionLabel("Staged", detail: "\(git.committing.count) of \(git.files.count)").padding(.top, 4)
+                    } else {
+                        sectionLabel("Changes", count: git.files.count).padding(.top, 4)
+                    }
                     files
                 } else {
                     note(git.unpushedCount > 0 || git.behind > 0 ? "No changes to commit" : "No changes")
@@ -102,10 +107,14 @@ struct GitPopover: View {
     }
 
     private func sectionLabel(_ title: String, count: Int) -> some View {
+        sectionLabel(title, detail: "\(count)")
+    }
+
+    private func sectionLabel(_ title: String, detail: String) -> some View {
         HStack(spacing: 8) {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
             Spacer()
-            Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.secondary)
+            Text(detail).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.secondary)
         }
         .padding(.horizontal, 10)
         .frame(height: 24)
@@ -141,9 +150,11 @@ struct GitPopover: View {
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                         .contentShape(Rectangle())
+                        // Committing only what's staged: a file with nothing staged stays out.
+                        .opacity(git.commitScope == .staged && !file.staged ? 0.45 : 1)
                     }
                     .buttonStyle(RowStyle())
-                    .help(file.oldPath.map { "Renamed from \($0). Click for the diff." } ?? "Show the diff")
+                    .help(fileHelp(file))
                     .contextMenu {
                         Button("Show Diff") { openDiff(file) }
                         if file.status != .deleted {
@@ -157,6 +168,20 @@ struct GitPopover: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: 280)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func fileHelp(_ file: GitChanges.File) -> String {
+        var lines: [String] = []
+        if let old = file.oldPath { lines.append("Renamed from \(old).") }
+        if git.commitScope == .staged {
+            if !file.staged {
+                lines.append("Not staged: not in this commit.")
+            } else if file.unstaged {
+                lines.append("Partly staged: only the staged changes are committed.")
+            }
+        }
+        lines.append("Click for the diff.")
+        return lines.joined(separator: " ")
     }
 
     // MARK: Commits
@@ -228,7 +253,13 @@ struct GitPopover: View {
                 .foregroundStyle(Theme.secondary)
                 .help(git.draftError ?? "")
             }
-            TextField("", text: Binding(get: { git.message }, set: { git.message = $0; git.messageIsDraft = false }),
+            // Only a real edit makes it the user's own: the field can write back
+            // the text it was given (on focus), which isn't one.
+            TextField("", text: Binding(get: { git.message }, set: { text in
+                guard text != git.message else { return }
+                git.message = text
+                git.messageIsDraft = false
+            }),
                       prompt: Text("Commit message").foregroundStyle(Theme.faint), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Theme.control)
@@ -258,11 +289,13 @@ struct GitPopover: View {
         let ok = idle && !git.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var list: [Action] = []
         if !git.files.isEmpty {
+            // "Commit Staged" when only the staged changes go in, else "Commit All".
+            let title = git.commitScope == .staged ? "Commit Staged" : "Commit All"
             if git.canPush {
-                list.append(Action(id: "cp", symbol: "arrow.up.circle", title: "Commit & Push", key: "⏎", enabled: ok) { commit(push: true) })
-                list.append(Action(id: "c", symbol: "checkmark.circle", title: "Commit", key: nil, enabled: ok) { commit(push: false) })
+                list.append(Action(id: "cp", symbol: "arrow.up.circle", title: "\(title) & Push", key: "⏎", enabled: ok) { commit(push: true) })
+                list.append(Action(id: "c", symbol: "checkmark.circle", title: title, key: nil, enabled: ok) { commit(push: false) })
             } else {
-                list.append(Action(id: "c", symbol: "checkmark.circle", title: "Commit", key: "⏎", enabled: ok) { commit(push: false) })
+                list.append(Action(id: "c", symbol: "checkmark.circle", title: title, key: "⏎", enabled: ok) { commit(push: false) })
             }
         }
         if git.unpushedCount > 0 {

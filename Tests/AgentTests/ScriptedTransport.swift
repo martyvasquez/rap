@@ -19,7 +19,11 @@ final class ScriptedTransport: AgentTransport {
 
     func start() throws { isRunning = true }
 
-    func write(_ line: Data) {
+    /// Writes fail as a closed pipe would (the agent stopped reading).
+    var failWrites = false
+
+    func write(_ line: Data) throws {
+        if failWrites { throw TransportError.inputClosed }
         guard let obj = try? JSONSerialization.jsonObject(with: line) as? JSONObject else { return }
         written.append(obj)
         if let method = obj["method"] as? String, let id = obj["id"], let result = rpcAnswers[method] {
