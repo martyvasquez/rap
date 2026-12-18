@@ -40,9 +40,9 @@ final class JSONRPCClient {
         nextID += 1
         let box: JSONBox = try await withCheckedThrowingContinuation { c in
             waiting[id] = c
-            if let error = write(["id": id, "method": method, "params": params]) {
-                waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(notSent(error)))
-                return
+            write(["id": id, "method": method, "params": params]) { [weak self] error in
+                guard let self else { return }
+                self.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(self.notSent(error)))
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 MainActor.assumeIsolated {
@@ -64,20 +64,18 @@ final class JSONRPCClient {
     /// A notification or answer that couldn't be sent goes to `onWriteFailed`
     /// (a request's failure is thrown to its caller instead).
     private func send(_ m: JSONObject) {
-        if let error = write(m), transport.isRunning { onWriteFailed?(notSent(error)) }
+        write(m) { [weak self] error in
+            guard let self, self.transport.isRunning else { return }
+            self.onWriteFailed?(self.notSent(error))
+        }
     }
 
-    /// Sends `m`; the reason if it couldn't be.
-    private func write(_ m: JSONObject) -> Error? {
+    /// Sends `m`; `ifFails` (later, on the main actor) if it can't be.
+    private func write(_ m: JSONObject, ifFails: @escaping (Error) -> Void) {
         var m = m
         if version { m["jsonrpc"] = "2.0" }
-        guard let data = try? JSONSerialization.data(withJSONObject: m) else { return nil }
-        do {
-            try transport.write(data)
-            return nil
-        } catch {
-            return error
-        }
+        guard let data = try? JSONSerialization.data(withJSONObject: m) else { return }
+        transport.write(data, ifFails: ifFails)
     }
 
     private func notSent(_ error: Error) -> String {

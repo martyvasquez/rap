@@ -247,40 +247,176 @@ import Testing
     }
 }
 
-/// The real pipes: a line ends at "\n" only, never at U+2028.
+/// The real pipes, against real processes.
 @MainActor
 @Suite struct ProcessTransportTests {
+    private func until(_ seconds: Double, _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    private func sh(_ script: String, maxQueuedBytes: Int = 64 << 20) -> ProcessTransport {
+        ProcessTransport(executable: "/bin/sh", arguments: ["-c", script], environment: [:], cwd: "/", maxQueuedBytes: maxQueuedBytes)
+    }
+
     @Test func linesSplitOnNewlineOnly() async throws {
         let t = ProcessTransport(executable: "/bin/cat", arguments: [], environment: [:], cwd: "/")
         var lines: [String] = []
         t.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
         try t.start()
-        try t.write(Data("{\"a\":\"x\u{2028}y\"}".utf8))
-        try t.write(Data("{\"b\":1}".utf8))
-        let end = Date().addingTimeInterval(3)
-        while lines.count < 2, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
+        t.write(Data("{\"a\":\"x\u{2028}y\"}".utf8)) { _ in }
+        t.write(Data("{\"b\":1}".utf8)) { _ in }
+        await until(3) { lines.count >= 2 }
         t.closeInput()
         #expect(lines == ["{\"a\":\"x\u{2028}y\"}", "{\"b\":1}"])
     }
 
-    /// An agent that closed its input (still running): writing to it is an
-    /// error, not SIGPIPE, which would end Rap (or this test run).
-    @Test func writingToAClosedInputThrowsInsteadOfRaisingSIGPIPE() async throws {
-        let t = ProcessTransport(executable: "/bin/sh", arguments: ["-c", "exec 0<&-; sleep 10"], environment: [:], cwd: "/")
+    /// Many writes, quickly: they arrive in the order sent.
+    @Test func writesKeepTheirOrder() async throws {
+        let t = ProcessTransport(executable: "/bin/cat", arguments: [], environment: [:], cwd: "/")
+        var lines: [String] = []
+        t.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
+        try t.start()
+        for i in 0..<500 { t.write(Data("{\"n\":\(i)}".utf8)) { _ in } }
+        await until(5) { lines.count >= 500 }
+        t.closeInput()
+        #expect(lines == (0..<500).map { "{\"n\":\($0)}" })
+    }
+
+    /// An agent that never reads: a write far bigger than the pipe holds
+    /// returns at once, and Rap's main thread goes on. When the agent
+    /// ends, the write fails, and says so.
+    @Test func aWriteToAnAgentThatDoesntReadDoesntBlock() async throws {
+        let t = sh("sleep 30")
+        try t.start()
+        var failure: Error?
+        let started = Date()
+        t.write(Data(repeating: 0x41, count: 4 << 20)) { failure = $0 }
+        #expect(Date().timeIntervalSince(started) < 0.5)
+        var ticked = false
+        DispatchQueue.main.async { ticked = true }  // the main thread is free
+        await until(1) { ticked }
+        #expect(ticked && failure == nil)
+        t.signal(SIGKILL)
+        await until(3) { failure != nil }
+        #expect(failure as? TransportError == .inputClosed)
+    }
+
+    /// Too much unread: further writes fail rather than pile up.
+    @Test func tooMuchUnreadFails() async throws {
+        let t = sh("sleep 30", maxQueuedBytes: 1 << 20)
+        try t.start()
+        defer { t.signal(SIGKILL) }
+        var failures: [TransportError] = []
+        for _ in 0..<3 { t.write(Data(repeating: 0x41, count: 400_000)) { failures.append(($0 as? TransportError) ?? .notRunning) } }
+        await until(2) { !failures.isEmpty }
+        #expect(failures == [.backedUp])
+    }
+
+    /// An agent that closed its input (still running): the write fails, as
+    /// an error, not SIGPIPE, which would end Rap (or this test run).
+    @Test func writingToAClosedInputFailsInsteadOfRaisingSIGPIPE() async throws {
+        let t = sh("exec 0<&-; sleep 10")
         try t.start()
         defer { t.signal(SIGKILL) }
         // Checked first: without it the write below would kill the test runner.
         try #require(t.inputIgnoresBrokenPipe)
         try await Task.sleep(nanoseconds: 300_000_000)  // the shell closes its stdin
         #expect(t.isRunning)
-        #expect(throws: TransportError.inputClosed) { try t.write(Data(repeating: 0x41, count: 100_000)) }
+        var failures: [TransportError] = []
+        t.write(Data(repeating: 0x41, count: 100_000)) { failures.append(($0 as? TransportError) ?? .notRunning) }
+        await until(3) { !failures.isEmpty }
+        t.write(Data("{}".utf8)) { failures.append(($0 as? TransportError) ?? .notRunning) }  // at once, now
+        await until(3) { failures.count == 2 }
+        #expect(failures == [.inputClosed, .inputClosed])
     }
 
-    @Test func writingAfterTheAgentStoppedThrows() async throws {
+    @Test func writingAfterTheAgentStoppedFails() async throws {
         let t = ProcessTransport(executable: "/usr/bin/true", arguments: [], environment: [:], cwd: "/")
         try t.start()
-        let end = Date().addingTimeInterval(3)
-        while t.isRunning, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
-        #expect(throws: TransportError.notRunning) { try t.write(Data("{}".utf8)) }
+        await until(3) { !t.isRunning }
+        var failure: Error?
+        t.write(Data("{}".utf8)) { failure = $0 }
+        await until(2) { failure != nil }
+        #expect(failure as? TransportError == .notRunning)
+    }
+
+    /// The exit is reported after everything the agent wrote: every line,
+    /// and its last error line, however quickly it exits after them.
+    @Test func theExitComesAfterTheLastOutput() async throws {
+        // 2 MB of lines, far more than the pipe holds, then an error line
+        // and the exit at once: the last of it is still unread when the
+        // process ends. Several times, as it's a race.
+        for _ in 0..<15 {
+            let t = sh("yes '{\"n\":1}' | head -n 250000; echo 'fatal: the last word' >&2; exit 3")
+            var lines = 0
+            var exit: (Int32, String)?
+            var linesAtExit = -1
+            t.onLine = { _ in lines += 1 }
+            t.onExit = { exit = ($0, $1); linesAtExit = lines }
+            try t.start()
+            await until(10) { exit != nil }
+            #expect(linesAtExit == 250_000)
+            #expect(exit?.0 == 3)
+            #expect(exit?.1.contains("fatal: the last word") == true)
+        }
+    }
+
+    /// A process the agent started keeps its output open: the exit is
+    /// still reported, shortly after the agent's own.
+    @Test func aChildHoldingTheOutputOpenDoesntHoldUpTheExit() async throws {
+        let t = sh("sleep 6 & echo '{\"bye\":1}'; exit 0")
+        var lines: [String] = []
+        var exited: Date?
+        t.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
+        t.onExit = { _, _ in exited = Date() }
+        let started = Date()
+        try t.start()
+        await until(5) { exited != nil }
+        let took = exited.map { $0.timeIntervalSince(started) } ?? 99
+        #expect(took < 4)
+        #expect(lines == ["{\"bye\":1}"])
+    }
+
+    /// A last line with no newline before the end still arrives.
+    @Test func aLastLineWithoutANewlineArrives() async throws {
+        let t = sh("printf '{\"a\":1}\\n{\"b\":2}'")
+        var lines: [String] = []
+        var done = false
+        t.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
+        t.onExit = { _, _ in done = true }
+        try t.start()
+        await until(3) { done }
+        #expect(lines == ["{\"a\":1}", "{\"b\":2}"])
+    }
+}
+
+/// Splitting output into lines.
+@Suite struct LineFramerTests {
+    @Test func splitsOnNewlinesAcrossPieces() {
+        var f = LineFramer()
+        #expect(f.append(Data("{\"a\":1}\n{\"b\"".utf8)).map { String(decoding: $0, as: UTF8.self) } == ["{\"a\":1}"])
+        #expect(f.append(Data(":2}".utf8)).isEmpty)
+        #expect(f.append(Data("\n\n{\"c\":\"x\u{2028}y\"}\n".utf8)).map { String(decoding: $0, as: UTF8.self) }
+                == ["{\"b\":2}", "{\"c\":\"x\u{2028}y\"}"])
+        #expect(f.finish() == nil)
+    }
+
+    @Test func whatsLeftAtTheEndIsALine() {
+        var f = LineFramer()
+        _ = f.append(Data("{\"a\":1}\n{\"b".utf8))
+        #expect(f.finish().map { String(decoding: $0, as: UTF8.self) } == "{\"b")
+    }
+
+    /// A 20 MB line in 4 KB pieces: each byte is searched once, so it's
+    /// quick (searching from the start each time took seconds).
+    @Test func aLongLineInManyPiecesIsQuick() {
+        var f = LineFramer()
+        let piece = Data(repeating: 0x61, count: 4096)
+        let started = Date()
+        for _ in 0..<5_000 { #expect(f.append(piece).isEmpty) }
+        let lines = f.append(Data("\n".utf8))
+        #expect(lines.count == 1 && lines.first?.count == 5_000 * 4096)
+        #expect(Date().timeIntervalSince(started) < 2)
     }
 }

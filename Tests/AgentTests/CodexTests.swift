@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -41,6 +42,49 @@ import Testing
     }
 
     private func requests(_ method: String) -> [JSONObject] { transport.written.filter { $0["method"] as? String == method } }
+
+    // MARK: Image files
+
+    private func image() -> NSImage {
+        let image = NSImage(size: NSSize(width: 4, height: 4))
+        image.lockFocus()
+        NSColor.red.setFill()
+        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
+        image.unlockFocus()
+        return image
+    }
+
+    /// An image goes to Codex as a file in Rap's own folder for the session,
+    /// and is removed when the turn that took it completes.
+    @Test func anImageFileIsRemovedWhenItsTurnCompletes() async throws {
+        var session: CodexSession?
+        let t = transport
+        let c = Conversation(cwd: Self.cwd, provider: Providers.codex, makeSession: { cwd, launch in
+            let s = CodexSession(transport: t, cwd: cwd, launch: launch)
+            session = s
+            return s
+        })
+        c.startIfNeeded()
+        await settle()
+        c.post("what colour?", images: [image()])
+        await settle()
+        let input = try #require((requests("turn/start").first?["params"] as? JSONObject)?["input"] as? [JSONObject])
+        let path = try #require(input.first { $0["type"] as? String == "localImage" }?["path"] as? String)
+        let folder = try #require(session?.attachmentFolder)
+        #expect(path.hasPrefix(folder.path + "/"))
+        #expect(path.hasPrefix(AttachmentFiles.root.path + "/\(getpid())/"))
+        #expect(FileManager.default.fileExists(atPath: path))
+        transport.feed(["method": "turn/started", "params": ["turn": ["id": "turn-1", "status": "inProgress"]]])
+        await settle()
+        #expect(FileManager.default.fileExists(atPath: path))  // still in use
+        transport.feed(["method": "turn/completed", "params": ["turn": ["id": "turn-1", "status": "completed"]]])
+        await settle()
+        #expect(!FileManager.default.fileExists(atPath: path))
+        // And the session's folder goes when it ends.
+        transport.exit(0)
+        await settle()
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
 
     // MARK: Slash commands
 

@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // fails with EPIPE instead of ending Rap. Children don't inherit
         // this: Process resets their signals, and PTY.swift does for shells.
         signal(SIGPIPE, SIG_IGN)
+        // Images left by a Rap that's no longer running (AttachmentFiles.swift).
+        DispatchQueue.global(qos: .utility).async { AttachmentFiles.sweep() }
         NSApp.appearance = NSAppearance(named: .darkAqua)
         // Outside Applications, Rap asks to move there first (it can't update itself otherwise).
         if AppMover.checkAtLaunch() { return }
