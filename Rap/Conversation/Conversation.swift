@@ -381,6 +381,14 @@ final class Conversation: ObservableObject, Identifiable {
 
     private func effortTook(_ asked: String?, _ now: String?) {
         if let now { agentEffort = now }
+        // None chosen: what's in force is the model's default, kept so a
+        // tab not started yet can tick it (Claude Code's model list doesn't
+        // say). Not from a resumed ACP session, whose level may be a choice.
+        if asked == nil, let now, let m = currentModel, m.defaultEffort == nil, m.efforts.contains(now),
+           provider is ClaudeProvider || launch.resume == nil {
+            let learned = ModelCatalog.learnDefaultEffort(now, for: m, provider: provider.id, in: models)
+            if !learned.isEmpty { models = learned }
+        }
         guard let asked, let now, now != asked else { return }
         effort = now
         append(.error, "\(provider.productName) didn’t take the “\(asked)” effort; it’s using “\(now)”.")

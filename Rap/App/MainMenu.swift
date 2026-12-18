@@ -55,6 +55,14 @@ enum MainMenu {
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            NSMenuItem(submenu: NSMenu(title: "Spelling and Grammar", items: [
+                item("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:)), ":"),
+                item("Check Document Now", #selector(NSText.checkSpelling(_:)), ";"),
+                .separator(),
+                item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))),
+                item("Correct Spelling Automatically", #selector(NSTextView.toggleAutomaticSpellingCorrection(_:))),
+            ])),
         ]))
 
         main.addItem(submenu: NSMenu(title: "View", items: [
@@ -102,6 +110,14 @@ enum MainMenu {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         if !key.isEmpty { i.keyEquivalentModifierMask = modifiers }
         return i
+    }
+}
+
+private extension NSMenuItem {
+    /// An item that opens a submenu, titled as it is.
+    convenience init(submenu: NSMenu) {
+        self.init(title: submenu.title, action: nil, keyEquivalent: "")
+        self.submenu = submenu
     }
 }
 

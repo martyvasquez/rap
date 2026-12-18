@@ -408,7 +408,9 @@ struct HoverFill: ButtonStyle {
 // MARK: - Dragging the window by its bar
 
 /// Drags the window, and double-click zooms or minimizes as System
-/// Settings says. (From Toasty's TitlebarTabs.swift.)
+/// Settings says. (From Toasty's TitlebarTabs.swift.) In the system's own
+/// title-bar strip macOS does that itself: doing it here too zoomed twice,
+/// and the window sprang back. Below it (Rap's bar is taller), it's ours.
 struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { DragView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
@@ -417,6 +419,7 @@ struct WindowDragArea: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
             if event.clickCount == 2 {
+                if event.locationInWindow.y >= window.contentLayoutRect.maxY { return }
                 let defaults = UserDefaults.standard
                 switch defaults.string(forKey: "AppleActionOnDoubleClick") {
                 case "Minimize": window.performMiniaturize(nil)

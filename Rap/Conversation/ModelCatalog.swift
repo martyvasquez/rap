@@ -39,4 +39,17 @@ enum ModelCatalog {
         }, forKey: key(provider))
         return models
     }
+
+    /// A model's default level, learned from what's in force when none was
+    /// chosen: for it and the models that are the same one under another
+    /// name (Claude's "Default" is Opus). Saved; the list returned.
+    static func learnDefaultEffort(_ effort: String, for model: AgentInfo.Model, provider: String,
+                                   in list: [AgentInfo.Model]) -> [AgentInfo.Model] {
+        let same = { (m: AgentInfo.Model) in m.value == model.value || (model.resolved != nil && m.resolved == model.resolved) }
+        let updated = list.map { m -> AgentInfo.Model in
+            guard same(m), m.defaultEffort == nil, m.efforts.contains(effort) else { return m }
+            var m = m; m.defaultEffort = effort; return m
+        }
+        return remember(updated, for: provider)
+    }
 }

@@ -236,4 +236,19 @@ import Testing
         guard case .tool(let call)? = ups.first else { Issue.record("no tool"); return }
         #expect(call.kind == .execute && call.name == "Run" && call.title == "echo ok > a.txt")
     }
+
+    /// Claude's list doesn't say a model's default level: it's learned
+    /// from what's in force when none was chosen, for the model and its
+    /// other names ("Default" is Opus).
+    @Test func aDefaultLevelIsLearnedForEveryNameOfTheModel() {
+        let id = "test-learn-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "RapModels.\(id)") }
+        let levels = ["low", "medium", "high"]
+        let list = [AgentInfo.Model(value: "default", name: "Default", detail: "", efforts: levels, defaultEffort: nil, isDefault: true, resolved: "opus-5"),
+                    AgentInfo.Model(value: "opus", name: "Opus", detail: "", efforts: levels, defaultEffort: nil, isDefault: false, resolved: "opus-5"),
+                    AgentInfo.Model(value: "haiku", name: "Haiku", detail: "", efforts: levels, defaultEffort: nil, isDefault: false, resolved: "haiku-5")]
+        let learned = ModelCatalog.learnDefaultEffort("medium", for: list[0], provider: id, in: list)
+        #expect(learned.map(\.defaultEffort) == ["medium", "medium", nil])
+        #expect(ModelCatalog.models(id).map(\.defaultEffort) == ["medium", "medium", nil])
+    }
 }
