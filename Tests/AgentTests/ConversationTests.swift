@@ -317,6 +317,17 @@ import Testing
         #expect(conversation.items.last?.kind == .error)
     }
 
+    @Test func aPromptThatCantBeSentEndsTheTurnWithAnError() async throws {
+        conversation.startIfNeeded()
+        await settle()
+        transport.failWrites = true  // Claude Code stopped reading its input
+        conversation.post("hi")
+        await settle()
+        #expect(conversation.phase == .idle)
+        #expect(conversation.items.last?.kind == .error)
+        #expect(conversation.items.last?.text.contains("Couldn’t send to Claude Code") == true)
+    }
+
     @Test func unexpectedExitIsShown() async throws {
         conversation.post("hi")
         await settle()

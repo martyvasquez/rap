@@ -19,6 +19,10 @@ final class GitChanges: ObservableObject {
         let removed: Int?
         /// The repository root, to resolve `path`.
         let root: String
+        /// It has changes in the index (staged), in the working tree
+        /// (unstaged), or both (partly staged). A new file is unstaged.
+        var staged = false
+        var unstaged = true
 
         var id: String { path }
         var url: URL { URL(fileURLWithPath: root).appendingPathComponent(path) }
@@ -121,6 +125,27 @@ final class GitChanges: ObservableObject {
     /// "main" for "origin/main".
     nonisolated static func shortName(_ ref: String) -> String {
         ref.firstIndex(of: "/").map { String(ref[ref.index(after: $0)...]) } ?? ref
+    }
+
+    /// What a commit takes, as git's own `commit` does: only what's staged
+    /// when anything is (unstaged changes, even in the same file, stay
+    /// out), else every change listed.
+    nonisolated enum CommitScope: Equatable, Sendable {
+        case all
+        case staged
+    }
+
+    var commitScope: CommitScope { Self.scope(of: files) }
+
+    /// The files a commit takes now.
+    var committing: [File] { Self.committing(files) }
+
+    nonisolated static func scope(of files: [File]) -> CommitScope {
+        files.contains(where: \.staged) ? .staged : .all
+    }
+
+    nonisolated static func committing(_ files: [File]) -> [File] {
+        scope(of: files) == .staged ? files.filter(\.staged) : files
     }
 
     var totalAdded: Int { files.reduce(0) { $0 + ($1.added ?? 0) } }
@@ -253,8 +278,13 @@ final class GitChanges: ObservableObject {
                     }
                 }
                 let c = counts[path]
+                // XY: the index's code, then the working tree's; "." is none.
+                // A conflict counts as unstaged: resolving it is a change to stage.
+                let conflicted = e.hasPrefix("u ")
                 files.append(File(path: path, oldPath: oldPath, status: status,
-                                  added: c?.0 ?? (status == .deleted ? nil : 0), removed: c?.1 ?? 0, root: root))
+                                  added: c?.0 ?? (status == .deleted ? nil : 0), removed: c?.1 ?? 0, root: root,
+                                  staged: !conflicted && xy.first.map { $0 != "." } == true,
+                                  unstaged: conflicted || (xy.count > 1 && xy[1] != ".")))
             } else if e.hasPrefix("? ") {
                 let path = String(e.dropFirst(2))
                 let url = URL(fileURLWithPath: root).appendingPathComponent(path)
@@ -404,7 +434,9 @@ final class GitChanges: ObservableObject {
 
     /// `limit`: stop git once it has written this many bytes (a diff of
     /// something huge), and return what came before.
-    nonisolated static func git(_ args: [String], in dir: String, timeout: TimeInterval = 60, limit: Int? = nil) -> GitResult {
+    /// `input`: written to git's stdin (a NUL-separated pathspec list).
+    nonisolated static func git(_ args: [String], in dir: String, timeout: TimeInterval = 60, limit: Int? = nil,
+                                input: Data? = nil) -> GitResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         p.arguments = ["-c", "core.quotepath=off"] + args
@@ -413,8 +445,21 @@ final class GitChanges: ObservableObject {
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
-        p.standardInput = FileHandle.nullDevice
+        let stdin = input.map { _ in Pipe() }
+        if let stdin {
+            p.standardInput = stdin
+            stdin.fileHandleForWriting.ignoreBrokenPipe()  // git may stop before reading it all
+        } else {
+            p.standardInput = FileHandle.nullDevice
+        }
         do { try p.run() } catch { return GitResult(status: -1, text: "", error: error.localizedDescription) }
+        if let stdin, let input {
+            // Written alongside the reads below, so neither side can block the other.
+            DispatchQueue.global(qos: .userInitiated).async {
+                try? stdin.fileHandleForWriting.write(contentsOf: input)
+                try? stdin.fileHandleForWriting.close()
+            }
+        }
         // A git that hangs (a network volume, a stuck filter) is given up
         // on, so the caller's next refresh can run.
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {

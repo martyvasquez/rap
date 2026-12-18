@@ -17,6 +17,8 @@ final class JSONRPCClient {
     /// Every message as the agent wrote it (tests, recording).
     var onMessage: ((JSONObject) -> Void)?
     var onExit: ((Int32, String) -> Void)?
+    /// A notification or answer that couldn't be sent, and why.
+    var onWriteFailed: ((String) -> Void)?
     /// The agent's name in error messages.
     var agentName = "The agent"
 
@@ -38,7 +40,10 @@ final class JSONRPCClient {
         nextID += 1
         let box: JSONBox = try await withCheckedThrowingContinuation { c in
             waiting[id] = c
-            write(["id": id, "method": method, "params": params])
+            if let error = write(["id": id, "method": method, "params": params]) {
+                waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(notSent(error)))
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 MainActor.assumeIsolated {
                     self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.timedOut(method))
@@ -48,19 +53,35 @@ final class JSONRPCClient {
         return box.value
     }
 
-    func notify(_ method: String, _ params: JSONObject = [:]) { write(["method": method, "params": params]) }
+    func notify(_ method: String, _ params: JSONObject = [:]) { send(["method": method, "params": params]) }
 
-    func respond(to id: Any, result: JSONObject) { write(["id": id, "result": result]) }
+    func respond(to id: Any, result: JSONObject) { send(["id": id, "result": result]) }
 
     func respond(to id: Any, errorCode: Int, message: String) {
-        write(["id": id, "error": ["code": errorCode, "message": message]])
+        send(["id": id, "error": ["code": errorCode, "message": message]])
     }
 
-    private func write(_ m: JSONObject) {
+    /// A notification or answer that couldn't be sent goes to `onWriteFailed`
+    /// (a request's failure is thrown to its caller instead).
+    private func send(_ m: JSONObject) {
+        if let error = write(m), transport.isRunning { onWriteFailed?(notSent(error)) }
+    }
+
+    /// Sends `m`; the reason if it couldn't be.
+    private func write(_ m: JSONObject) -> Error? {
         var m = m
         if version { m["jsonrpc"] = "2.0" }
-        guard let data = try? JSONSerialization.data(withJSONObject: m) else { return }
-        transport.write(data)
+        guard let data = try? JSONSerialization.data(withJSONObject: m) else { return nil }
+        do {
+            try transport.write(data)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    private func notSent(_ error: Error) -> String {
+        "Couldn’t send to \(agentName): \(error.localizedDescription)."
     }
 
     private func receive(_ line: Data) {

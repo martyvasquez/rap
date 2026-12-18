@@ -4,9 +4,11 @@ import Foundation
 /// one-off `claude -p` on Haiku with no tools, no hooks, no MCP servers and
 /// nothing saved, so it runs nothing of the project's and leaves no session.
 extension GitChanges {
-    /// What the changes are, for knowing whether a draft is still current.
+    /// What the changes are, for knowing whether a draft is still current
+    /// (staging something changes what's committed, so it's a new draft).
     var fingerprint: String {
-        files.map { "\($0.status.rawValue)\($0.path)+\($0.added ?? -1)-\($0.removed ?? -1)" }.joined(separator: "|")
+        files.map { "\($0.status.rawValue)\($0.staged ? "s" : "")\($0.unstaged ? "u" : "")\($0.path)+\($0.added ?? -1)-\($0.removed ?? -1)" }
+            .joined(separator: "|")
     }
 
     /// Drafts a message for the current changes, unless one was already
@@ -20,7 +22,8 @@ extension GitChanges {
         }
         drafting = true
         draftError = nil
-        let files = files
+        let files = committing
+        let staged = commitScope == .staged
         ClaudeEnvironment.resolve { [weak self] env in
             guard let self else { return }
             guard let claude = env.claude else {
@@ -30,7 +33,7 @@ extension GitChanges {
             }
             Task {
                 let result = await Task.detached(priority: .userInitiated) {
-                    Self.draft(root: root, files: files, claude: claude, env: env.variables)
+                    Self.draft(root: root, files: files, staged: staged, claude: claude, env: env.variables)
                 }.value
                 self.drafting = false
                 switch result {
@@ -54,11 +57,16 @@ extension GitChanges {
         in the imperative mood. Match the style of the recent commit subjects.
         """
 
-    nonisolated static func draft(root: String, files: [File], claude: String, env: [String: String]) -> Result<String, Error> {
+    /// What Claude is asked to describe: the files a commit takes and
+    /// their diff. `staged`: only what's staged (`git diff --cached`), as
+    /// the commit will be; else every change against HEAD, and the start
+    /// of each new file.
+    nonisolated static func draftPrompt(root: String, files: [File], staged: Bool) -> String {
         let hasHead = git(["rev-parse", "--verify", "--quiet", "HEAD"], in: root).status == 0
-        let diff = hasHead ? git(["diff", "HEAD", "--no-color", "-M"], in: root, limit: 40_000).text : ""
+        let diff = staged ? git(["diff", "--cached", "--no-color", "-M"], in: root, limit: 40_000).text
+            : hasHead ? git(["diff", "HEAD", "--no-color", "-M"], in: root, limit: 40_000).text : ""
         let recent = hasHead ? git(["log", "-8", "--format=%s"], in: root).text : ""
-        let new = files.filter { $0.status == .untracked }.map(\.path)
+        let new = staged ? [] : files.filter { $0.status == .untracked }.map(\.path)
         var prompt = "Recent commit subjects:\n\(recent.isEmpty ? "(none yet)" : recent)\n"
         prompt += "Changed files:\n" + files.map { "\($0.status.rawValue) \($0.path)" }.joined(separator: "\n") + "\n"
         if !new.isEmpty {
@@ -70,6 +78,13 @@ extension GitChanges {
             }
         }
         prompt += "\nDiff:\n\(diff.prefix(40_000))"
+        return prompt
+    }
+
+    /// `files`: what the commit takes (`committing`); `staged`: its scope.
+    nonisolated static func draft(root: String, files: [File], staged: Bool = false, claude: String,
+                                  env: [String: String]) -> Result<String, Error> {
+        let prompt = draftPrompt(root: root, files: files, staged: staged)
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: claude)
@@ -80,6 +95,7 @@ extension GitChanges {
         p.currentDirectoryURL = URL(fileURLWithPath: root)
         let input = Pipe(), out = Pipe(), err = Pipe()
         p.standardInput = input
+        input.fileHandleForWriting.ignoreBrokenPipe()  // claude may exit before reading it all
         p.standardOutput = out
         p.standardError = err
         do { try p.run() } catch { return .failure(error) }

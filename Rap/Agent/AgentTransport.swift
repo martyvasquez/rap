@@ -7,7 +7,9 @@ protocol AgentTransport: AnyObject {
     var onExit: ((_ status: Int32, _ stderr: String) -> Void)? { get set }
     var isRunning: Bool { get }
     func start() throws
-    func write(_ line: Data)
+    /// Sends one line. Throws when it can't be delivered: the agent has
+    /// stopped, or no longer reads its input.
+    func write(_ line: Data) throws
     func closeInput()
     func signal(_ sig: Int32)
 }
@@ -29,6 +31,9 @@ final class ProcessTransport: AgentTransport {
         process.environment = environment
         process.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.fileExists(atPath: cwd) ? cwd : NSHomeDirectory())
         process.standardInput = input
+        // A write after the agent closed its input fails (EPIPE) instead of
+        // raising SIGPIPE, which would end Rap.
+        input.fileHandleForWriting.ignoreBrokenPipe()
         process.standardOutput = output
         process.standardError = errors
         #if DEBUG
@@ -43,6 +48,9 @@ final class ProcessTransport: AgentTransport {
     }
 
     var isRunning: Bool { process.isRunning }
+
+    /// For tests: a closed reader gives an error, not SIGPIPE.
+    var inputIgnoresBrokenPipe: Bool { input.fileHandleForWriting.ignoresBrokenPipe }
 
     func start() throws {
         output.fileHandleForReading.readabilityHandler = { [weak self] h in
@@ -63,9 +71,13 @@ final class ProcessTransport: AgentTransport {
         try process.run()
     }
 
-    func write(_ line: Data) {
-        guard process.isRunning else { return }
-        try? input.fileHandleForWriting.write(contentsOf: line + Data([0x0A]))
+    func write(_ line: Data) throws {
+        guard process.isRunning else { throw TransportError.notRunning }
+        do {
+            try input.fileHandleForWriting.write(contentsOf: line + Data([0x0A]))
+        } catch {
+            throw TransportError.inputClosed
+        }
     }
 
     func closeInput() { try? input.fileHandleForWriting.close() }
@@ -95,4 +107,28 @@ final class ProcessTransport: AgentTransport {
         recorder = nil
         onExit?(status, stderrTail.joined(separator: "\n"))
     }
+}
+
+/// Why a line couldn't be sent to an agent.
+enum TransportError: LocalizedError {
+    case notRunning
+    case inputClosed
+
+    var errorDescription: String? {
+        switch self {
+        case .notRunning: "it has stopped"
+        case .inputClosed: "it no longer reads what Rap sends"
+        }
+    }
+}
+
+extension FileHandle {
+    /// Writes to this handle fail with EPIPE once the reader is gone,
+    /// rather than raising SIGPIPE (which ends the process by default).
+    nonisolated func ignoreBrokenPipe() {
+        _ = fcntl(fileDescriptor, F_SETNOSIGPIPE, 1)
+    }
+
+    /// Whether `ignoreBrokenPipe()` is in effect.
+    nonisolated var ignoresBrokenPipe: Bool { fcntl(fileDescriptor, F_GETNOSIGPIPE) == 1 }
 }

@@ -255,11 +255,32 @@ import Testing
         var lines: [String] = []
         t.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
         try t.start()
-        t.write(Data("{\"a\":\"x\u{2028}y\"}".utf8))
-        t.write(Data("{\"b\":1}".utf8))
+        try t.write(Data("{\"a\":\"x\u{2028}y\"}".utf8))
+        try t.write(Data("{\"b\":1}".utf8))
         let end = Date().addingTimeInterval(3)
         while lines.count < 2, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
         t.closeInput()
         #expect(lines == ["{\"a\":\"x\u{2028}y\"}", "{\"b\":1}"])
+    }
+
+    /// An agent that closed its input (still running): writing to it is an
+    /// error, not SIGPIPE, which would end Rap (or this test run).
+    @Test func writingToAClosedInputThrowsInsteadOfRaisingSIGPIPE() async throws {
+        let t = ProcessTransport(executable: "/bin/sh", arguments: ["-c", "exec 0<&-; sleep 10"], environment: [:], cwd: "/")
+        try t.start()
+        defer { t.signal(SIGKILL) }
+        // Checked first: without it the write below would kill the test runner.
+        try #require(t.inputIgnoresBrokenPipe)
+        try await Task.sleep(nanoseconds: 300_000_000)  // the shell closes its stdin
+        #expect(t.isRunning)
+        #expect(throws: TransportError.inputClosed) { try t.write(Data(repeating: 0x41, count: 100_000)) }
+    }
+
+    @Test func writingAfterTheAgentStoppedThrows() async throws {
+        let t = ProcessTransport(executable: "/usr/bin/true", arguments: [], environment: [:], cwd: "/")
+        try t.start()
+        let end = Date().addingTimeInterval(3)
+        while t.isRunning, Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(throws: TransportError.notRunning) { try t.write(Data("{}".utf8)) }
     }
 }

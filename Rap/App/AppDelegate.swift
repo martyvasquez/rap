@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A write to a pipe whose reader has gone (an agent, git, a hook)
+        // fails with EPIPE instead of ending Rap. Children don't inherit
+        // this: Process resets their signals, and PTY.swift does for shells.
+        signal(SIGPIPE, SIG_IGN)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         // Outside Applications, Rap asks to move there first (it can't update itself otherwise).
         if AppMover.checkAtLaunch() { return }
@@ -23,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Git commands (a commit's hooks) get the user's shell environment.
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
+        if let problem = store.file.problem {
+            DispatchQueue.main.async { self.reportStateProblem(problem) }
+        }
         installKeyMonitor()
         SystemNotifications.shared.start()
         ActivityCenter.shared.isFocused = { [weak self] pane in
@@ -390,6 +397,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AgentSessions.stopAll(panes.compactMap { $0.conversation?.session })
         CodexHistory.shared.stop()
         panes.forEach { $0.terminal?.terminate() }
+    }
+
+    /// The saved projects couldn't be loaded (StateFile.swift): say what
+    /// became of the file, once, after the windows are up.
+    private func reportStateProblem(_ problem: StateFile.Problem) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Rap couldn’t load your saved projects"
+        let notSaving = "Rap won’t save over it while it runs, so projects and tabs you change now won’t be kept after you quit."
+        let shown: URL
+        switch problem {
+        case .unreadable(let kept?, let reason):
+            alert.informativeText = "The file is damaged or from a newer version of Rap (\(reason)). It was kept as \(kept.lastPathComponent), and Rap started with no projects."
+            shown = kept
+        case .unreadable(nil, let reason):
+            alert.informativeText = "The file is damaged or from a newer version of Rap (\(reason)), and couldn’t be moved aside. \(notSaving)"
+            shown = store.file.url
+        case .inaccessible(let reason):
+            alert.informativeText = "The file couldn’t be opened (\(reason)). It was left as it is. \(notSaving)"
+            shown = store.file.url
+        }
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Show in Finder")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([shown])
+        }
     }
 
     // MARK: Windows

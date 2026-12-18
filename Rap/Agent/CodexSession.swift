@@ -50,6 +50,7 @@ final class CodexSession: AgentSession {
         rpc.onNotification = { [weak self] in self?.notification($0, $1) }
         rpc.onRequest = { [weak self] in self?.serverRequest($0, $1, id: $2) }
         rpc.onExit = { [weak self] status, stderr in self?.exited(status, stderr) }
+        rpc.onWriteFailed = { [weak self] in self?.onEvent?(.update(.error($0))) }
     }
 
     convenience init(codex: String, cwd: String, launch: AgentLaunch, environment: [String: String]) {

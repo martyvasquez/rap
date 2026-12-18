@@ -115,7 +115,12 @@ New Group…, No Group), Remove.
 (branch, changed files, commits to push) and fills when open. Its 420 px
 popover, pinned to the right edge: branch and "1 commit to push"; the
 changed files (A/M, path, +/− counts); a commit message field; Commit &
-Push (blue), Commit, and a ⋯ menu.
+Push (blue), Commit, and a ⋯ menu. As `git commit` does, a commit takes
+only what's staged when anything is ("Commit Staged": a partly staged
+file keeps its unstaged changes, and files with nothing staged are
+dimmed), else every listed change ("Commit All"). The status is read
+again first, and nothing is committed if what would go in has changed
+since it was listed (an agent's new file).
 
 **Tabs hold conversations and terminals.** A new tab (+, or ⌘T) is where
 you choose: start a conversation or open a terminal in it. That empty new
