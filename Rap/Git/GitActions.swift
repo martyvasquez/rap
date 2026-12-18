@@ -114,6 +114,8 @@ extension GitChanges {
         actionError = nil
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { work() }.value
+            // A commit, push or pull moves HEAD or the remote's branches.
+            Self.forgetRemote(folder)
             busy = nil
             actionError = outcome.error
             refresh()

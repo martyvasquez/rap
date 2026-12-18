@@ -194,6 +194,8 @@ final class CodexSession: AgentSession {
             } catch {
                 AttachmentFiles.remove(files)  // not sent: not needed
                 self.turnStarting = false
+                // Not sent: the prompt isn't waiting for a turn any more.
+                self.onEvent?(.update(.promptTakenUp(id: uuid)))
                 self.onEvent?(.update(.error(error.localizedDescription)))
                 self.onEvent?(.update(.turnEnded(error: nil)))
             }

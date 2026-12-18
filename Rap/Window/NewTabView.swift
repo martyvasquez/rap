@@ -60,7 +60,6 @@ final class NewTabHostingView: NSHostingView<NewTabView> {
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection([.command, .option, .control])
         guard mods.isEmpty else { return super.keyDown(with: event) }
-        let status = AgentStatus.shared
         switch event.keyCode {
         case 36, 76: rootView.openConversation()   // Return, Enter
         default:

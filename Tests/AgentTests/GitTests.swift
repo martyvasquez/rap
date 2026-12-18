@@ -360,6 +360,51 @@ import Testing
         #expect(everything.contains("+TWO") && everything.contains("unfinished") && everything.contains("brand new"))
     }
 
+    // MARK: What a refresh reuses
+
+    /// A changed file changed again: the status reads the same (" M"), the
+    /// line counts must not.
+    @Test func lineCountsFollowAFileEditedAgain() async {
+        write("a.txt", "one\ntwo\nthree\nfour\n")
+        var git = await read()
+        #expect(git.files.first { $0.path == "a.txt" }?.added == 1)
+        write("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\n")
+        git = await read()
+        #expect(git.files.first { $0.path == "a.txt" }?.added == 3)
+    }
+
+    /// A commit made in a terminal, on a branch with an upstream: the
+    /// count and the list of commits to push follow it.
+    @Test func aCommitFromATerminalShowsAsOneToPush() async {
+        let remote = dir.appendingPathExtension("remote.git")
+        sh("git clone -q --bare . \(remote.path) && git remote add origin \(remote.path) && git fetch -q origin && git branch -q -u origin/main")
+        var git = await read()
+        #expect(git.upstream == "origin/main" && git.unpushedCount == 0)
+        write("a.txt", "changed\n")
+        sh("git commit -q -am 'From a terminal'")
+        git = await read()
+        #expect(git.unpushedCount == 1)
+        #expect(git.unpushed.map(\.subject) == ["From a terminal"])
+        sh("git push -q origin main")
+        git = await read()
+        #expect(git.unpushedCount == 0 && git.unpushed.isEmpty)
+    }
+
+    /// A branch with no upstream yet, in a repository with a remote: its
+    /// commits are on no remote branch, and a terminal commit adds one.
+    @Test func aBranchNotOnTheRemoteCountsItsCommits() async {
+        let remote = dir.appendingPathExtension("remote2.git")
+        sh("git clone -q --bare . \(remote.path) && git remote add origin \(remote.path) && git fetch -q origin && git checkout -q -b topic")
+        write("a.txt", "on topic\n")
+        sh("git commit -q -am 'Topic one'")
+        var git = await read()
+        #expect(git.upstream == nil && git.unpushedCount == 1)
+        write("a.txt", "on topic, again\n")
+        sh("git commit -q -am 'Topic two'")
+        git = await read()
+        #expect(git.unpushedCount == 2 && git.unpushed.first?.subject == "Topic two")
+    }
+
     @Test func diffLinesHaveTheirNumbers() async throws {
         write("a.txt", "one\nTWO\nthree\n")
         let git = await read()

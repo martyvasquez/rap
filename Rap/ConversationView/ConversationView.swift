@@ -526,8 +526,7 @@ struct Composer: View {
             if p.canLoadObject(ofClass: NSImage.self) {
                 _ = p.loadObject(ofClass: NSImage.self) { image, _ in
                     guard let image = image as? NSImage else { return }
-                    nonisolated(unsafe) let img = image
-                    DispatchQueue.main.async { MainActor.assumeIsolated { conversation.attachments.append(img) } }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { conversation.attachments.append(image) } }
                 }
             }
         }

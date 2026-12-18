@@ -43,6 +43,20 @@ import Testing
 
     private func requests(_ method: String) -> [JSONObject] { transport.written.filter { $0["method"] as? String == method } }
 
+    /// A prompt that can't be sent ends its turn at once, with the reason
+    /// (not "working" for 15 s, until the wait for a next turn gives up).
+    @Test func aPromptThatCantBeSentEndsTheTurnAtOnce() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        transport.failWrites = true  // Codex stopped reading its input
+        c.post("hi")
+        await settle()
+        #expect(c.phase == .idle)
+        #expect(c.items.last?.kind == .error)
+        #expect(c.items.last?.text.contains("Couldn’t send to Codex") == true)
+    }
+
     // MARK: Image files
 
     private func image() -> NSImage {

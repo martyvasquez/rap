@@ -114,7 +114,7 @@ final class TabPanesView: NSView {
         addSubview(ghost, positioned: .above, relativeTo: nil)
         // AppKit calls back on the main thread.
         nonisolated(unsafe) let finish = done
-        nonisolated(unsafe) let view = ghost
+        let view = ghost
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Git commands (a commit's hooks) get the user's shell environment.
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
+        #if DEBUG
+        DebugPerf.runIfAsked(in: current?.state.project)
+        #endif
         if let problem = store.file.problem {
             DispatchQueue.main.async { self.reportStateProblem(problem) }
         }

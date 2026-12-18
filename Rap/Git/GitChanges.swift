@@ -178,6 +178,7 @@ final class GitChanges: ObservableObject {
         let folder = folder
         Task.detached(priority: .utility) {
             Self.fetch(in: folder)
+            Self.forgetRemote(folder)
             await MainActor.run {
                 self.fetching = false
                 self.refresh()
@@ -219,34 +220,95 @@ final class GitChanges: ObservableObject {
 
     nonisolated static let unpushedLimit = 20
 
-    nonisolated static func read(folder: String) -> Snapshot {
-        var s = Snapshot()
-        let top = git(["rev-parse", "--show-toplevel"], in: folder)
-        guard top.status == 0 else {
-            s.state = top.error.contains("not a git repository") ? .notRepository : .failed(top.error.isEmpty ? "git failed" : top.error)
-            return s
-        }
-        let root = top.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        s.root = root
+    /// What a refresh reuses from the last one, per folder, while what it
+    /// depends on is unchanged: the poll runs every few seconds, and each
+    /// git call costs (docs/PERFORMANCE.md).
+    nonisolated struct ReadCache: Sendable {
+        /// The repository's root (asked again if git fails there).
+        var root: String?
+        /// Whether it has a remote, and the remote's main branch.
+        var remote: RemoteShape?
+        /// The push counts and the commits a push would send.
+        var push: PushCounts?
+        /// Line counts, for a status and the changed files' sizes and dates.
+        var numstat: (key: String, counts: [String: (Int?, Int?)])?
+    }
 
-        let status = git(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], in: root)
+    nonisolated struct RemoteShape: Sendable {
+        var hasRemote: Bool
+        var base: String?
+        var read: Date
+    }
+
+    nonisolated struct PushCounts: Sendable {
+        var key: String
+        var unpushedCount = 0
+        var unpushed: [Commit] = []
+        var base: String?
+        var behindBase = 0
+        var read: Date
+    }
+
+    nonisolated static let readCache = OSAllocatedUnfairLock<[String: ReadCache]>(initialState: [:])
+    /// How long the remote's shape and the push counts are trusted (a
+    /// fetch from a terminal moves them without Rap knowing).
+    nonisolated static let remoteTTL: TimeInterval = 60
+
+    /// After a fetch, push, pull or commit: read the remote side again.
+    nonisolated static func forgetRemote(_ folder: String) {
+        readCache.withLock { $0[folder]?.remote = nil; $0[folder]?.push = nil }
+    }
+
+    /// Reads the folder's state. In steady state that's one `git status`;
+    /// line counts are read again only when the status or a changed file
+    /// does, and the remote side when HEAD or the upstream moves (or after
+    /// `remoteTTL`).
+    nonisolated static func read(folder: String) -> Snapshot {
+        var cache = readCache.withLock { $0[folder] } ?? ReadCache()
+        defer {
+            let kept = cache
+            readCache.withLock { $0[folder] = kept }
+        }
+        var s = Snapshot()
+
+        // The root, then the status there; a cached root git now refuses
+        // (moved, deleted) is looked up again, once.
+        var status = GitResult(status: -1, text: "", error: "")
+        var found = ""
+        for attempt in 0..<2 {
+            if cache.root == nil {
+                let top = git(["rev-parse", "--show-toplevel"], in: folder)
+                guard top.status == 0 else {
+                    s.state = top.error.contains("not a git repository") ? .notRepository : .failed(top.error.isEmpty ? "git failed" : top.error)
+                    cache = ReadCache()
+                    return s
+                }
+                cache.root = top.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            found = cache.root ?? folder
+            status = git(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], in: found)
+            if status.status == 0 || attempt == 1 { break }
+            cache = ReadCache()
+        }
+        let root = found
+        s.root = root
         guard status.status == 0 else {
             s.state = .failed(status.error)
             return s
         }
-        // Line counts for tracked changes (staged and unstaged, against HEAD).
-        let hasHead = git(["rev-parse", "--verify", "--quiet", "HEAD"], in: root).status == 0
-        let numstat = git(hasHead ? ["diff", "HEAD", "--numstat", "-z", "-M"] : ["diff", "--cached", "--numstat", "-z"], in: root)
-        let counts = parseNumstat(numstat.text)
 
         let entries = status.text.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
-        var files: [File] = []
-        var untracked: Set<URL> = []
+        // The headers: HEAD's commit ("(initial)" before the first one),
+        // the branch, its upstream and how far apart they are.
+        var oid = "(initial)"
+        var tracked: [String] = []
         var i = 0
         while i < entries.count {
             let e = entries[i]
             i += 1
-            if e.hasPrefix("# branch.head ") {
+            if e.hasPrefix("# branch.oid ") {
+                oid = String(e.dropFirst(13))
+            } else if e.hasPrefix("# branch.head ") {
                 let b = String(e.dropFirst(14))
                 s.branch = b == "(detached)" ? nil : b
             } else if e.hasPrefix("# branch.upstream ") {
@@ -258,6 +320,33 @@ final class GitChanges: ObservableObject {
                     s.behind = Int(parts[1].dropFirst()) ?? 0
                 }
             } else if e.hasPrefix("1 ") || e.hasPrefix("2 ") || e.hasPrefix("u ") {
+                let fieldCount = e.hasPrefix("1 ") ? 8 : e.hasPrefix("2 ") ? 9 : 10
+                let parts = e.split(separator: " ", maxSplits: fieldCount, omittingEmptySubsequences: false)
+                if parts.count == fieldCount + 1 { tracked.append(String(parts[fieldCount])) }
+                if e.hasPrefix("2 "), i < entries.count { i += 1 }  // the old path
+            }
+        }
+        let hasHead = oid != "(initial)"
+
+        // Line counts for tracked changes (staged and unstaged, against
+        // HEAD): read again only if the status, or a changed file, differs.
+        let numstatKey = status.text + "\u{1}" + tracked.map { statKey(URL(fileURLWithPath: root).appendingPathComponent($0)) }.joined(separator: "|")
+        let counts: [String: (Int?, Int?)]
+        if let known = cache.numstat, known.key == numstatKey {
+            counts = known.counts
+        } else {
+            let numstat = git(hasHead ? ["diff", "HEAD", "--numstat", "-z", "-M"] : ["diff", "--cached", "--numstat", "-z"], in: root)
+            counts = parseNumstat(numstat.text)
+            cache.numstat = (numstatKey, counts)
+        }
+
+        var files: [File] = []
+        var untracked: Set<URL> = []
+        i = 0
+        while i < entries.count {
+            let e = entries[i]
+            i += 1
+            if e.hasPrefix("1 ") || e.hasPrefix("2 ") || e.hasPrefix("u ") {
                 let isRename = e.hasPrefix("2 ")
                 // Fields before the path: 1 → 8, 2 → 9, u → 10.
                 let fieldCount = e.hasPrefix("1 ") ? 8 : isRename ? 9 : 10
@@ -306,33 +395,55 @@ final class GitChanges: ObservableObject {
             cache[root] = cache[root]?.filter { current.contains($0.key) }
         }
         s.files = files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-        // A branch that tracks something else (or nothing): how far the
-        // remote's main branch has moved on without it.
-        let main = git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], in: root)
-        let base = main.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if main.status == 0, !base.isEmpty, base != s.upstream, s.branch != nil, hasHead {
-            let count = git(["rev-list", "--count", "HEAD..\(base)"], in: root)
-            if count.status == 0 {
-                s.base = base
-                s.behindBase = Int(count.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            }
+        // The remote side: its shape (whether there's a remote, its main
+        // branch), then how this branch stands against it.
+        if cache.remote == nil || Date().timeIntervalSince(cache.remote!.read) > remoteTTL {
+            let main = git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], in: root)
+            let base = main.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let remotes = git(["remote"], in: root).text.trimmingCharacters(in: .whitespacesAndNewlines)
+            cache.remote = RemoteShape(hasRemote: !remotes.isEmpty, base: main.status == 0 && !base.isEmpty ? base : nil, read: Date())
+            cache.push = nil
         }
-        // What a push would send: past the upstream, or (a branch not on
-        // a remote yet) on no remote branch. A repository with no remote
-        // has nothing to push to.
-        if hasHead, !git(["remote"], in: root).text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let range = s.upstream != nil ? ["@{upstream}..HEAD"] : ["HEAD", "--not", "--remotes"]
-            let count = git(["rev-list", "--count"] + range, in: root)
-            s.unpushedCount = Int(count.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            let log = s.unpushedCount == 0 ? nil
-                : git(["log", "-n", "\(unpushedLimit)", "--format=%h%x1f%s%x1f%ct"] + range, in: root)
-            if let log, log.status == 0 {
-                s.unpushed = log.text.split(separator: "\n").compactMap { line in
-                    let parts = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
-                    guard parts.count == 3, let t = Double(parts[2]) else { return nil }
-                    return Commit(hash: parts[0], subject: parts[1], date: Date(timeIntervalSince1970: t))
+        let remote = cache.remote!
+        let pushKey = "\(oid)|\(s.upstream ?? "-")|\(s.ahead)|\(s.behind)|\(s.branch ?? "-")"
+        if let known = cache.push, known.key == pushKey, Date().timeIntervalSince(known.read) <= remoteTTL {
+            s.unpushedCount = known.unpushedCount
+            s.unpushed = known.unpushed
+            s.base = known.base
+            s.behindBase = known.behindBase
+        } else {
+            // A branch that tracks something else (or nothing): how far the
+            // remote's main branch has moved on without it.
+            if let base = remote.base, base != s.upstream, s.branch != nil, hasHead {
+                let count = git(["rev-list", "--count", "HEAD..\(base)"], in: root)
+                if count.status == 0 {
+                    s.base = base
+                    s.behindBase = Int(count.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
                 }
             }
+            // What a push would send: past the upstream (status's "ahead"),
+            // or, a branch not on a remote yet, on no remote branch. A
+            // repository with no remote has nothing to push to.
+            if hasHead, remote.hasRemote {
+                let range = s.upstream != nil ? ["@{upstream}..HEAD"] : ["HEAD", "--not", "--remotes"]
+                if s.upstream != nil {
+                    s.unpushedCount = s.ahead
+                } else {
+                    let count = git(["rev-list", "--count"] + range, in: root)
+                    s.unpushedCount = Int(count.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+                }
+                let log = s.unpushedCount == 0 ? nil
+                    : git(["log", "-n", "\(unpushedLimit)", "--format=%h%x1f%s%x1f%ct"] + range, in: root)
+                if let log, log.status == 0 {
+                    s.unpushed = log.text.split(separator: "\n").compactMap { line in
+                        let parts = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
+                        guard parts.count == 3, let t = Double(parts[2]) else { return nil }
+                        return Commit(hash: parts[0], subject: parts[1], date: Date(timeIntervalSince1970: t))
+                    }
+                }
+            }
+            cache.push = PushCounts(key: pushKey, unpushedCount: s.unpushedCount, unpushed: s.unpushed,
+                                    base: s.base, behindBase: s.behindBase, read: Date())
         }
         s.state = .loaded
         return s
@@ -358,6 +469,13 @@ final class GitChanges: ObservableObject {
             }
         }
         return out
+    }
+
+    /// A file's size and modification time, to know it hasn't changed.
+    nonisolated private static func statKey(_ url: URL) -> String {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return "-" }
+        return "\(st.st_size):\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)"
     }
 
     /// Lines in a new file; nil if it looks binary or is too big to read.
@@ -420,11 +538,36 @@ final class GitChanges: ObservableObject {
         return env
     }
 
+    /// The git `/usr/bin/git` runs, found once. `/usr/bin/git` is xcrun's
+    /// launcher: it looks the real one up on every call, which cost ~90 ms
+    /// and ~20 ms of CPU per command, most of a refresh in a small
+    /// repository (docs/PERFORMANCE.md). The same git runs, as Xcode's
+    /// developer directory says; /usr/bin/git again if that one goes.
+    nonisolated static let resolvedGit: String? = {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        p.arguments = ["--find", "git"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return p.terminationStatus == 0 && FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }()
+
+    nonisolated static var gitURL: URL {
+        if let path = resolvedGit, FileManager.default.isExecutableFile(atPath: path) { return URL(fileURLWithPath: path) }
+        return URL(fileURLWithPath: "/usr/bin/git")
+    }
+
     /// `git fetch`, quietly: only the remote-tracking branches move. It
     /// starts no housekeeping, and is given up on after 20 seconds.
     nonisolated private static func fetch(in dir: String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.executableURL = gitURL
         p.arguments = ["-c", "gc.auto=0", "-c", "maintenance.auto=false",
                        "fetch", "--quiet", "--no-recurse-submodules"]
         p.currentDirectoryURL = URL(fileURLWithPath: dir)
@@ -445,7 +588,7 @@ final class GitChanges: ObservableObject {
     nonisolated static func git(_ args: [String], in dir: String, timeout: TimeInterval = 60, limit: Int? = nil,
                                 input: Data? = nil) -> GitResult {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.executableURL = gitURL
         p.arguments = ["-c", "core.quotepath=off"] + args
         p.currentDirectoryURL = URL(fileURLWithPath: dir)
         p.environment = environment
