@@ -20,14 +20,16 @@ extension GitChanges {
     /// Drafts a message for the current changes, unless one was already
     /// drafted for exactly these or the user has typed their own.
     func draftMessage(force: Bool = false) {
-        guard let root, !files.isEmpty, !drafting else { return }
+        guard let root, !files.isEmpty else { return }
         let print = fingerprint
+        // An untouched draft for other changes would read as this commit's
+        // message: cleared at once, even while a draft is under way (Draft
+        // Again keeps the old one up as it works). Typed text is never cleared.
+        if messageIsDraft, draftedFor != print { message = ""; messageIsDraft = false; draftedFor = nil }
+        guard !drafting else { return }
         if !force {
             guard draftedFor != print else { return }
             guard message.isEmpty || messageIsDraft else { return }
-            // An untouched draft for other changes would read as this
-            // commit's message: cleared until the new one comes.
-            if messageIsDraft { message = ""; messageIsDraft = false; draftedFor = nil }
         }
         drafting = true
         draftError = nil
