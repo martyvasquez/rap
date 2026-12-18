@@ -21,6 +21,16 @@ import Testing
                              "sandbox": ["type": "workspaceWrite"]],
             "turn/start": ["turn": ["id": "turn-1", "status": "inProgress"]],
             "thread/settings/update": [:],
+            "skills/list": ["data": [["cwd": Self.cwd, "errors": [], "skills": [
+                ["name": "skill-creator", "description": "Create or update a Codex skill with appropriately scoped instructions",
+                 "shortDescription": "Create or update a skill", "path": "/Users/me/.codex/skills/.system/skill-creator/SKILL.md",
+                 "scope": "system", "enabled": true, "pluginId": NSNull()],
+                ["name": "imagegen", "description": "Generate or edit raster images", "path": "/Users/me/.codex/skills/.system/imagegen/SKILL.md",
+                 "interface": ["shortDescription": "Generate or edit images", "iconSmallUrl": NSNull(), "iconLargeUrl": NSNull()],
+                 "scope": "system", "enabled": true, "pluginId": NSNull()],
+                ["name": "turned-off", "description": "Disabled", "path": "/x/SKILL.md", "scope": "user", "enabled": false, "pluginId": NSNull()],
+            ]]]],
+            "thread/compact/start": [:],
         ]
     }
 
@@ -31,6 +41,97 @@ import Testing
     }
 
     private func requests(_ method: String) -> [JSONObject] { transport.written.filter { $0["method"] as? String == method } }
+
+    // MARK: Slash commands
+
+    /// The `/` menu: /compact, then the folder's enabled skills (`skills/list`),
+    /// by their short description; a disabled skill isn't offered.
+    @Test func skillsFillTheSlashMenu() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        let list = try #require(requests("skills/list").first?["params"] as? JSONObject)
+        #expect(list["cwds"] as? [String] == [Self.cwd])
+        #expect(c.commands.map(\.name) == ["compact", "skill-creator", "imagegen"])
+        #expect(c.commands.first { $0.name == "imagegen" }?.detail == "Generate or edit images")
+        #expect(c.commands.first { $0.name == "skill-creator" }?.detail == "Create or update a skill")
+        #expect(c.commands.first { $0.name == "skill-creator" }?.argumentHint == "<task>")
+        #expect(c.provider.capabilities.contains(.slashCommands))
+    }
+
+    /// `/skill …` goes as typed, with the skill (its SKILL.md for the model).
+    @Test func aSkillPromptCarriesTheSkill() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        c.post("/skill-creator make one for changelogs")
+        await settle()
+        let input = try #require((requests("turn/start").first?["params"] as? JSONObject)?["input"] as? [JSONObject])
+        #expect(input.first?["text"] as? String == "/skill-creator make one for changelogs")
+        let skill = try #require(input.first { $0["type"] as? String == "skill" })
+        #expect(skill["name"] as? String == "skill-creator")
+        #expect(skill["path"] as? String == "/Users/me/.codex/skills/.system/skill-creator/SKILL.md")
+    }
+
+    /// A `/` that names no skill (or a disabled one) is ordinary text.
+    @Test func otherSlashesAreText() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        c.post("/turned-off please")
+        await settle()
+        let input = try #require((requests("turn/start").first?["params"] as? JSONObject)?["input"] as? [JSONObject])
+        #expect(input.map { $0["type"] as? String } == ["text"])
+    }
+
+    /// `/compact` is Codex's compaction, a turn of its own, not a prompt.
+    @Test func compactCompactsTheThread() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        c.post("/compact")
+        await settle()
+        #expect(requests("turn/start").isEmpty)
+        #expect((requests("thread/compact/start").first?["params"] as? JSONObject)?["threadId"] as? String == "th-1")
+        transport.feed(["method": "turn/started", "params": ["turn": ["id": "turn-c", "status": "inProgress"]]])
+        transport.feed(["method": "item/started", "params": ["item": ["id": "cc1", "type": "contextCompaction"], "turnId": "turn-c"]])
+        transport.feed(["method": "item/completed", "params": ["item": ["id": "cc1", "type": "contextCompaction"], "turnId": "turn-c"]])
+        transport.feed(["method": "turn/completed", "params": ["turn": ["id": "turn-c", "status": "completed"]]])
+        await settle()
+        #expect(c.phase == .idle)
+        #expect(c.items.contains { $0.text == "Conversation compacted" })
+    }
+
+    /// Sent while Codex works, it waits for the turn to end, as a prompt would.
+    @Test func compactWhileWorkingRunsWhenTheTurnEnds() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        c.post("hi")
+        await settle()
+        transport.feed(["method": "turn/started", "params": ["turn": ["id": "turn-1", "status": "inProgress"]]])
+        await settle()
+        c.post("/compact")
+        await settle()
+        #expect(requests("thread/compact/start").isEmpty && requests("turn/steer").isEmpty)
+        transport.feed(["method": "turn/completed", "params": ["turn": ["id": "turn-1", "status": "completed"]]])
+        await settle()
+        #expect(requests("thread/compact/start").count == 1)
+    }
+
+    /// `skills/changed`: the menu is read again (past Codex's cache).
+    @Test func changedSkillsRefreshTheMenu() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        transport.rpcAnswers["skills/list"] = ["data": [["cwd": Self.cwd, "errors": [], "skills": [
+            ["name": "changelog", "description": "Write the changelog", "path": "/p/SKILL.md", "scope": "repo", "enabled": true, "pluginId": NSNull()],
+        ]]]]
+        transport.feed(["method": "skills/changed", "params": [:]])
+        await settle()
+        #expect(c.commands.map(\.name) == ["compact", "changelog"])
+        #expect((requests("skills/list").last?["params"] as? JSONObject)?["forceReload"] as? Bool == true)
+    }
 
     @Test func startsAThreadAndListsModels() async throws {
         let c = conversation()

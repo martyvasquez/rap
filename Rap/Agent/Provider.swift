@@ -207,7 +207,8 @@ final class CodexProvider: Provider {
     let id = "codex"
     let agentName = "Codex"
     let productName = "Codex"
-    let capabilities: AgentCapabilities = [.modelSwitch, .modes, .forkAtTurnEnd, .images, .contextUsage, .rename, .effort]
+    let capabilities: AgentCapabilities = [.modelSwitch, .modes, .forkAtTurnEnd, .images, .contextUsage, .rename, .effort,
+                                           .slashCommands]
     let modes: [AgentMode] = [
         AgentMode(id: "untrusted", name: "Ask first", detail: "Asks before anything but reading"),
         AgentMode(id: "auto", name: "Auto", detail: "Works in this folder; asks to go further", color: 0x0A84FF),

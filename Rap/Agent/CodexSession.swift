@@ -36,6 +36,11 @@ final class CodexSession: AgentSession {
     private var effort: String?
     /// File changes as they start, by item id: their approval asks about them.
     private var fileChanges: [String: [JSONObject]] = [:]
+    /// Codex's skills for this folder, by name: their SKILL.md path, sent
+    /// with a prompt that starts with `/name`.
+    private var skills: [String: String] = [:]
+    /// A `/compact` sent while a turn ran: runs when it ends (its prompt id).
+    private var pendingCompact: String?
 
     static let clientVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.1"
 
@@ -77,6 +82,7 @@ final class CodexSession: AgentSession {
         }
         let thread = r["thread"] as? JSONObject ?? [:]
         threadID = thread["id"] as? String
+        let commands = await loadCommands()
         let current = CodexProvider.mode(approval: r["approvalPolicy"], sandbox: r["sandbox"])
         if let id = threadID {
             onEvent?(.update(.session(id: id, model: r["model"] as? String, mode: current)))
@@ -89,13 +95,61 @@ final class CodexSession: AgentSession {
                                        efforts: (m["supportedReasoningEfforts"] as? [JSONObject] ?? []).compactMap { $0["reasoningEffort"] as? String },
                                        defaultEffort: m["defaultReasoningEffort"] as? String, isDefault: m["isDefault"] as? Bool == true)
             },
-            commands: [],
+            commands: commands,
             permissionMode: current,
             remoteControlAvailable: false)
     }
 
+    // MARK: Slash commands
+
+    /// Codex's own commands that Rap runs through the app-server (the rest
+    /// of its TUI's are Rap's controls: model, mode, rename, fork).
+    static let builtInCommands = [
+        AgentInfo.Command(name: "compact", detail: "Summarize the conversation now, to free up the context window", argumentHint: ""),
+    ]
+
+    /// The `/` menu: the built-ins, then the folder's enabled skills
+    /// (`skills/list`). A Codex without `skills/list` has the built-ins only.
+    private func loadCommands(forceReload: Bool = false) async -> [AgentInfo.Command] {
+        var params: JSONObject = ["cwds": [cwd]]
+        if forceReload { params["forceReload"] = true }
+        // Not held up for long: the menu can do without skills, a session can't wait.
+        let entries = (try? await request("skills/list", params, timeout: 10))?["data"] as? [JSONObject] ?? []
+        let found = Self.skills(entries)
+        skills = Dictionary(found.map { ($0.command.name, $0.path) }, uniquingKeysWith: { first, _ in first })
+        return Self.builtInCommands + found.map(\.command)
+    }
+
+    /// Enabled skills from `skills/list` entries, each with its SKILL.md
+    /// path; the description is the short one where there is one.
+    static func skills(_ entries: [JSONObject]) -> [(command: AgentInfo.Command, path: String)] {
+        var seen = Set<String>()
+        return entries.flatMap { $0["skills"] as? [JSONObject] ?? [] }.compactMap { s in
+            guard s["enabled"] as? Bool != false, let name = s["name"] as? String, let path = s["path"] as? String,
+                  !builtInCommands.contains(where: { $0.name == name }), seen.insert(name).inserted else { return nil }
+            let short = (s["interface"] as? JSONObject)?["shortDescription"] as? String ?? s["shortDescription"] as? String
+            let detail = short ?? (s["description"] as? String ?? "")
+            return (AgentInfo.Command(name: name, detail: detail, argumentHint: "<task>"), path)
+        }
+    }
+
+    /// `/name rest` → (name, rest); nil if the text isn't a command.
+    static func command(in text: String) -> (name: String, rest: String)? {
+        guard text.hasPrefix("/") else { return nil }
+        let body = text.dropFirst()
+        let name = body.prefix { !$0.isWhitespace }
+        guard !name.isEmpty else { return nil }
+        return (String(name), body.dropFirst(name.count).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     func send(text: String, images: [AgentImage], uuid: String) {
         guard let thread = threadID else { return }
+        let command = Self.command(in: text)
+        if command?.name == "compact", command?.rest.isEmpty == true, images.isEmpty {
+            // Queued like a prompt while Codex works; run once the turn ends.
+            if turnID != nil || turnStarting { pendingCompact = uuid } else { compact(thread: thread, uuid: uuid) }
+            return
+        }
         var input: [JSONObject] = images.compactMap { image in
             // Codex reads images from files (localImage, as the gate checked).
             let ext = image.mediaType == "image/jpeg" ? "jpg" : "png"
@@ -104,6 +158,11 @@ final class CodexSession: AgentSession {
             return ["type": "localImage", "path": url.path]
         }
         if !text.isEmpty { input.append(["type": "text", "text": text]) }
+        // `/skill …`: the text as typed (so history reads the same), and the
+        // skill itself, whose SKILL.md Codex gives the model.
+        if let name = command?.name, let path = skills[name] {
+            input.append(["type": "skill", "name": name, "path": path])
+        }
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -126,6 +185,22 @@ final class CodexSession: AgentSession {
                 self.onEvent?(.update(.promptTakenUp(id: uuid)))
             } catch {
                 self.turnStarting = false
+                self.onEvent?(.update(.error(error.localizedDescription)))
+                self.onEvent?(.update(.turnEnded(error: nil)))
+            }
+        }
+    }
+
+    /// `/compact`: Codex runs it as a turn of its own (turn started, a
+    /// contextCompaction item, turn completed), shown as any turn is.
+    private func compact(thread: String, uuid: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.request("thread/compact/start", ["threadId": thread])
+                self.onEvent?(.update(.promptTakenUp(id: uuid)))
+            } catch {
+                self.onEvent?(.update(.promptTakenUp(id: uuid)))
                 self.onEvent?(.update(.error(error.localizedDescription)))
                 self.onEvent?(.update(.turnEnded(error: nil)))
             }
@@ -223,6 +298,10 @@ final class CodexSession: AgentSession {
         case "turn/completed":
             turnID = nil
             fileChanges.removeAll()
+            if let uuid = pendingCompact, let thread = threadID {
+                pendingCompact = nil
+                compact(thread: thread, uuid: uuid)
+            }
         case "item/started":
             if let item = params["item"] as? JSONObject, item["type"] as? String == "fileChange", let id = item["id"] as? String {
                 fileChanges[id] = item["changes"] as? [JSONObject] ?? []
@@ -231,6 +310,13 @@ final class CodexSession: AgentSession {
             let usage = params["tokenUsage"] as? JSONObject ?? [:]
             contextWindow = usage["modelContextWindow"] as? Int ?? contextWindow
             lastTokens = ((usage["last"] as? JSONObject)?["totalTokens"] as? Int) ?? lastTokens
+        case "skills/changed":
+            // A skill was added, changed or removed: the menu is read again.
+            Task { [weak self] in
+                guard let self else { return }
+                let commands = await self.loadCommands(forceReload: true)
+                self.onEvent?(.update(.commands(commands)))
+            }
         case "serverRequest/resolved":
             // Answered elsewhere, or the turn ended: no longer waiting on the user.
             if let id = params["requestId"].map({ "\($0)" }), pendingApprovals.removeValue(forKey: id) != nil {

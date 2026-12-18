@@ -116,7 +116,7 @@ Marks: ✅ works the same · ⚠️ works differently (adapted) · ❌ not avail
 | 11 | Images | Attach, paste, drop; shown in the prompt; full size on click | Image reaches the model | ✅ `localImage` |
 | 12 | Quotes | Select reply text, quote with comments, sent as Markdown; read back into cards | Provider-neutral (it's text) | ✅ nothing to do |
 | 13 | Prompt suggestions | Ghosted in the empty composer, Tab takes it | Shown, or hidden | ❌ likely (check `thread/prediction/updated`) |
-| 14 | Slash commands | A `/` menu over the composer (built in P1, 2026-12-17): the agent's commands matching what's typed, with arguments and descriptions; ↑↓, Tab fills in, ⏎ runs one with no arguments, Esc closes | A `/` menu from the provider's list | ⚠️ skills (`skills/list`) |
+| 14 | Slash commands | A `/` menu over the composer (built in P1, 2026-12-17): the agent's commands matching what's typed, with arguments and descriptions; ↑↓, Tab fills in, ⏎ runs one with no arguments, Esc closes | A `/` menu from the provider's list | ✅ /compact and skills (docs/CODEX.md ▸ C3) |
 
 ### The transcript
 

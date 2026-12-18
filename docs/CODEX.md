@@ -55,7 +55,7 @@ up when it is installed and signed in.
 | Interrupt | `turn/interrupt` | ✅ |
 | Prompts sent while working | `turn/steer` adds the prompt to the running turn (no queue) | ✅ better |
 | Images in prompts | `UserInput`: `image`, `localImage` (also `audio`) | ✅ |
-| Slash commands | Codex skills (`skills/list`, `UserInput` `skill`) and its built-ins | ⚠️ different list |
+| Slash commands | Codex skills (`skills/list`, `UserInput` `skill`) and its built-ins | ✅ /compact and the skills (see C3) |
 | Context usage | `thread/tokenUsage/updated`; compact with `thread/compact/start` | ✅ |
 | Replay a saved conversation | `thread/read`, `thread/turns/list` | ✅ |
 | Stop a background task | not obvious; Codex manages processes differently | ⚠️ to test |
@@ -193,7 +193,17 @@ session recorded, scrubbed of paths and the user's setup, as
 - Mode menu per agent: Codex's approval policy and sandbox choices.
 - Tool cards for command, file change (diff from the patch), MCP call, web
   search, image, plan; subagent nesting.
-- `/` menu from `skills/list`.
+- `/` menu (built 2026-12-17, checked live on Codex 0.178): `/compact`,
+  then the folder's enabled skills from `skills/list` (plugins' skills
+  included, named `plugin:skill`), by their short description, with a
+  `<task>` hint. `/skill …` is sent as typed plus a `skill` input (name and
+  SKILL.md path), which gives the model the skill's instructions; history
+  keeps the text as typed. `/compact` is `thread/compact/start`, which
+  Codex runs as a turn of its own (turn started, a `contextCompaction`
+  item, turn completed); sent mid-turn it waits for the turn to end.
+  `skills/changed` reloads the menu (`forceReload`). Codex's other TUI
+  commands are Rap's controls (model, mode, rename, fork). Live check:
+  `LiveCodexSlashTests` (RAP_LIVE=1).
 - "Fork from here" with `thread/fork` (snaps to the end of a turn);
   consider Rewind with `thread/revert`.
 - Context usage from `thread/tokenUsage/updated`.
