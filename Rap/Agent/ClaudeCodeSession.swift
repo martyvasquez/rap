@@ -129,13 +129,14 @@ final class ClaudeCodeSession: AgentSession {
         if !text.isEmpty { content.append(["type": "text", "text": text]) }
         let body: Any = content.count == 1 && images.isEmpty ? text : content
         translator.sending(text, uuid: uuid)
-        if let error = write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
-                              "message": ["role": "user", "content": body]]), isRunning {
+        write(["type": "user", "uuid": uuid, "parent_tool_use_id": NSNull(),
+               "message": ["role": "user", "content": body]]) { [weak self] error in
             // Not delivered: say so, rather than wait for a reply that won't
             // come. The prompt isn't waiting any more either.
-            onEvent?(.update(.promptTakenUp(id: uuid)))
-            onEvent?(.update(.error(Self.notSent(error))))
-            onEvent?(.update(.turnEnded(error: nil)))
+            guard let self, self.isRunning, !self.stopping else { return }
+            self.onEvent?(.update(.promptTakenUp(id: uuid)))
+            self.onEvent?(.update(.error(Self.notSent(error))))
+            self.onEvent?(.update(.turnEnded(error: nil)))
         }
     }
 
@@ -227,9 +228,8 @@ final class ClaudeCodeSession: AgentSession {
         let subtype = body["subtype"] as? String ?? "request"
         let box: JSONBox = try await withCheckedThrowingContinuation { c in
             waiting[id] = c
-            if let error = write(["type": "control_request", "request_id": id, "request": body]) {
-                waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(Self.notSent(error)))
-                return
+            write(["type": "control_request", "request_id": id, "request": body]) { [weak self] error in
+                self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.exited(Self.notSent(error)))
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 self?.waiting.removeValue(forKey: id)?.resume(throwing: AgentError.timedOut(subtype))
@@ -238,21 +238,18 @@ final class ClaudeCodeSession: AgentSession {
         return box.value
     }
 
-    /// Sends `obj`; the reason if it couldn't be.
-    @discardableResult
-    private func write(_ obj: JSONObject) -> Error? {
-        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return nil }
-        do {
-            try transport.write(data)
-            return nil
-        } catch {
-            return error
-        }
+    /// Sends `obj`; `ifFails` (later, on the main actor) if it can't be.
+    private func write(_ obj: JSONObject, ifFails: @escaping (Error) -> Void = { _ in }) {
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes]) else { return }
+        transport.write(data, ifFails: ifFails)
     }
 
     /// An answer that couldn't be sent: shown, since Claude Code is left waiting.
     private func reply(_ obj: JSONObject) {
-        if let error = write(obj), isRunning { onEvent?(.update(.error(Self.notSent(error)))) }
+        write(obj) { [weak self] error in
+            guard let self, self.isRunning, !self.stopping else { return }
+            self.onEvent?(.update(.error(Self.notSent(error))))
+        }
     }
 
     static func notSent(_ error: Error) -> String {

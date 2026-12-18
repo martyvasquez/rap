@@ -41,6 +41,12 @@ final class CodexSession: AgentSession {
     private var skills: [String: String] = [:]
     /// A `/compact` sent while a turn ran: runs when it ends (its prompt id).
     private var pendingCompact: String?
+    /// Where this session's images go (AttachmentFiles.swift), and those
+    /// sent, by the turn that took them: removed when it completes.
+    let attachmentFolder = AttachmentFiles.sessionFolder()
+    private var imagesByTurn: [String: [URL]] = [:]
+    /// Turns that have completed (an answer can come after its turn ends).
+    private var completedTurns: [String] = []
 
     static let clientVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.1"
 
@@ -150,13 +156,12 @@ final class CodexSession: AgentSession {
             if turnID != nil || turnStarting { pendingCompact = uuid } else { compact(thread: thread, uuid: uuid) }
             return
         }
-        var input: [JSONObject] = images.compactMap { image in
-            // Codex reads images from files (localImage, as the gate checked).
-            let ext = image.mediaType == "image/jpeg" ? "jpg" : "png"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("rap-\(UUID().uuidString).\(ext)")
-            guard let data = Data(base64Encoded: image.base64), (try? data.write(to: url)) != nil else { return nil }
-            return ["type": "localImage", "path": url.path]
+        // Codex reads images from files (localImage, as the gate checked).
+        let files: [URL] = images.compactMap { image in
+            guard let data = Data(base64Encoded: image.base64) else { return nil }
+            return AttachmentFiles.write(data, ext: image.mediaType == "image/jpeg" ? "jpg" : "png", in: attachmentFolder)
         }
+        var input: [JSONObject] = files.map { ["type": "localImage", "path": $0.path] }
         if !text.isEmpty { input.append(["type": "text", "text": text]) }
         // `/skill …`: the text as typed (so history reads the same), and the
         // skill itself, whose SKILL.md Codex gives the model.
@@ -169,6 +174,7 @@ final class CodexSession: AgentSession {
                 if let turn = self.turnID {
                     // Working: added to the running turn; Codex takes it up when it can.
                     _ = try await self.request("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": input])
+                    self.keep(files, until: turn)
                 } else {
                     self.turnStarting = true
                     var params: JSONObject = ["threadId": thread, "input": input]
@@ -180,15 +186,24 @@ final class CodexSession: AgentSession {
                     }
                     let r = try await self.request("turn/start", params)
                     self.turnStarting = false
-                    if let id = (r["turn"] as? JSONObject)?["id"] as? String, self.turnID == nil { self.turnID = id }
+                    let id = (r["turn"] as? JSONObject)?["id"] as? String
+                    if let id, self.turnID == nil { self.turnID = id }
+                    if let id { self.keep(files, until: id) } else { AttachmentFiles.remove(files) }
                 }
                 self.onEvent?(.update(.promptTakenUp(id: uuid)))
             } catch {
+                AttachmentFiles.remove(files)  // not sent: not needed
                 self.turnStarting = false
                 self.onEvent?(.update(.error(error.localizedDescription)))
                 self.onEvent?(.update(.turnEnded(error: nil)))
             }
         }
+    }
+
+    /// Keeps a turn's images until it completes (at once, if it already has).
+    private func keep(_ files: [URL], until turn: String) {
+        guard !files.isEmpty else { return }
+        if completedTurns.contains(turn) { AttachmentFiles.remove(files) } else { imagesByTurn[turn, default: []] += files }
     }
 
     /// `/compact`: Codex runs it as a turn of its own (turn started, a
@@ -298,6 +313,11 @@ final class CodexSession: AgentSession {
         case "turn/completed":
             turnID = nil
             fileChanges.removeAll()
+            // Codex has the turn's images in its own session file now.
+            if let id = (params["turn"] as? JSONObject)?["id"] as? String {
+                AttachmentFiles.remove(imagesByTurn.removeValue(forKey: id) ?? [])
+                completedTurns = Array((completedTurns + [id]).suffix(20))
+            }
             if let uuid = pendingCompact, let thread = threadID {
                 pendingCompact = nil
                 compact(thread: thread, uuid: uuid)
@@ -362,6 +382,8 @@ final class CodexSession: AgentSession {
 
     private func exited(_ status: Int32, _ stderr: String) {
         isRunning = false
+        imagesByTurn.removeAll()
+        try? FileManager.default.removeItem(at: attachmentFolder)
         let error: String? = stopping ? nil : (stderr.isEmpty ? "Codex stopped (status \(status))." : stderr)
         onEvent?(.exited(status: status, error: error))
     }

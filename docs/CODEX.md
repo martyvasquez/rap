@@ -54,7 +54,7 @@ up when it is installed and signed in.
 | Mode menu | approval policy + sandbox (`approvalPolicy`, `sandboxPolicy`); no plan mode like Claude's | ⚠️ Codex's own menu |
 | Interrupt | `turn/interrupt` | ✅ |
 | Prompts sent while working | `turn/steer` adds the prompt to the running turn (no queue) | ✅ better |
-| Images in prompts | `UserInput`: `image`, `localImage` (also `audio`) | ✅ |
+| Images in prompts | `UserInput`: `image`, `localImage` (also `audio`) | ✅ as `localImage` files in Rap's own folder, removed when their turn completes (Codex keeps the image in its session file: checked on 0.178) |
 | Slash commands | Codex skills (`skills/list`, `UserInput` `skill`) and its built-ins | ✅ /compact and the skills (see C3) |
 | Context usage | `thread/tokenUsage/updated`; compact with `thread/compact/start` | ✅ |
 | Replay a saved conversation | `thread/read`, `thread/turns/list` | ✅ |
