@@ -25,8 +25,19 @@ nonisolated enum ClaudeEnvironment {
         waiters.append(completion)
         guard waiters.count == 1 else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let vars = loginShellEnvironment()
-            let found = Resolved(variables: vars, claude: findClaude(in: vars))
+            var vars = loginShellEnvironment()
+            var claude = findClaude(in: vars)
+            #if DEBUG
+            // Measuring with a stand-in `claude` (DebugPerf.swift).
+            if let path = UserDefaults.standard.string(forKey: "RapDebugClaudePath") {
+                claude = path
+                for pair in (UserDefaults.standard.string(forKey: "RapDebugAgentEnv") ?? "").split(separator: " ") {
+                    let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                    if kv.count == 2 { vars[kv[0]] = kv[1] }
+                }
+            }
+            #endif
+            let found = Resolved(variables: vars, claude: claude)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if found.claude != nil { cached = found }
