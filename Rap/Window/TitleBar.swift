@@ -61,8 +61,9 @@ private struct ProjectPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                // A worktree: the branch glyph and its own name (its project is
-                // in the dropdown, above it).
+                // A worktree: the branch glyph in place of the folder, and its
+                // project's name; the Git button says which worktree (its
+                // branch), so the header doesn't say it twice.
                 if state.project?.isWorktree == true {
                     BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         .frame(width: 13, height: 13)
@@ -72,7 +73,7 @@ private struct ProjectPill: View {
                 }
                 // A long name is cut short, not pushing the tabs over; all of
                 // it on hover.
-                Text(state.project?.name ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
+                Text(state.project.map { store.parent(of: $0)?.name ?? $0.name } ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: 200, alignment: .leading)
                     .fixedSize(horizontal: true, vertical: false)
