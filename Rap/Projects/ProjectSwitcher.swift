@@ -185,10 +185,10 @@ struct ProjectSwitcher: View {
                     }
                 }
                 .frame(width: 16)
-                // A worktree, under its project: indented, with the branch glyph
+                // A worktree, under its project: indented, with the folder-git glyph
                 // (in a filtered list, "project › branch" instead).
                 if p.isWorktree && query.isEmpty {
-                    BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                    FolderGitGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
                         .frame(width: 11, height: 11)
                         .padding(.leading, 6)
                 }
@@ -266,7 +266,7 @@ struct ProjectSwitcher: View {
     private func worktreeLead<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 8) {
             Color.clear.frame(width: 16)
-            BranchGlyph().stroke(Theme.faint, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+            FolderGitGlyph().stroke(Theme.faint, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
                 .frame(width: 11, height: 11)
                 .padding(.leading, 6)
             content()
@@ -401,6 +401,39 @@ nonisolated struct FolderGlyph: Shape {
         path.addLine(to: p(3.5, 13))
         path.addQuadCurve(to: p(2.5, 12), control: p(2.5, 13))
         path.closeSubpath()
+        return path
+    }
+}
+
+/// A git worktree: Lucide's folder-git-2 (24-unit viewBox), for projects
+/// that are worktrees, in the switcher and the pill. The Git button keeps
+/// BranchGlyph: that's Git management, this is a place to work.
+nonisolated struct FolderGitGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        // The branch: M18 19 a5 5 0 0 1 -5-5 v8.
+        path.move(to: p(18, 19))
+        path.addArc(tangent1End: p(13, 19), tangent2End: p(13, 14), radius: 5 * s)
+        path.addLine(to: p(13, 22))
+        // The folder, open where the branch is: M9 20 H4 a2 2 … v5.
+        path.move(to: p(9, 20))
+        path.addLine(to: p(4, 20))
+        path.addArc(tangent1End: p(2, 20), tangent2End: p(2, 18), radius: 2 * s)
+        path.addLine(to: p(2, 5))
+        path.addArc(tangent1End: p(2, 3), tangent2End: p(4, 3), radius: 2 * s)
+        path.addLine(to: p(7.9, 3))
+        // The tab's slope, rounded where it meets the top and the shoulder.
+        path.addQuadCurve(to: p(9.59, 3.9), control: p(8.98, 3))
+        path.addLine(to: p(10.4, 5.1))
+        path.addQuadCurve(to: p(12.07, 6), control: p(11.01, 6))
+        path.addLine(to: p(20, 6))
+        path.addArc(tangent1End: p(22, 6), tangent2End: p(22, 8), radius: 2 * s)
+        path.addLine(to: p(22, 13))
+        // The commits.
+        path.addEllipse(in: CGRect(origin: p(11, 10), size: CGSize(width: 4 * s, height: 4 * s)))
+        path.addEllipse(in: CGRect(origin: p(18, 17), size: CGSize(width: 4 * s, height: 4 * s)))
         return path
     }
 }
