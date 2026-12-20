@@ -74,10 +74,85 @@ final class ProjectStore: ObservableObject {
         return project
     }
 
+    /// Takes a project off Rap's list (its folder isn't touched), and its
+    /// worktrees with it.
     func remove(_ project: Project) {
-        project.terminateAll()
-        projects.removeAll { $0.id == project.id }
+        for p in [project] + worktrees(of: project) { p.terminateAll() }
+        projects.removeAll { $0.id == project.id || $0.parentID == project.id }
         setNeedsSave()
+    }
+
+    // MARK: Worktrees (Worktrees.swift)
+
+    /// A project's worktrees, in the order they were added.
+    func worktrees(of project: Project) -> [Project] {
+        projects.filter { $0.parentID == project.id }
+    }
+
+    /// The project a worktree is of (nil for others, or if it's gone).
+    func parent(of project: Project) -> Project? {
+        project.parentID.flatMap { id in projects.first { $0.id == id } }
+    }
+
+    /// "claudia › quic" for a worktree, else the name.
+    func displayName(_ project: Project) -> String {
+        parent(of: project).map { "\($0.name) › \(project.name)" } ?? project.name
+    }
+
+    /// Adds a worktree's folder as a project under `parent` (or returns
+    /// the project that already has that folder).
+    @discardableResult
+    func addWorktree(of parent: Project, path: String, branch: String?) -> Project {
+        if let known = projects.first(where: { Worktrees.normalize($0.path) == Worktrees.normalize(path) }) { return known }
+        let w = Project(path: path, name: branch ?? (path as NSString).lastPathComponent, parentID: parent.id)
+        w.addTab()
+        projects.append(w)
+        setNeedsSave()
+        return w
+    }
+
+    /// Worktrees being made: a "Creating…" row under their project.
+    struct CreatingWorktree: Identifiable, Equatable {
+        let id = UUID()
+        let parent: UUID
+        let name: String
+    }
+
+    @Published var creatingWorktrees: [CreatingWorktree] = []
+
+    private var syncing = false
+
+    /// Shows each repository's worktrees under its project, those made
+    /// outside Rap included, and drops those whose folder is gone (not
+    /// while programs run in their tabs). Git is read off the main thread.
+    func syncWorktrees() {
+        guard !syncing else { return }
+        syncing = true
+        let tops = projects.filter { $0.parentID == nil }.map { ($0.id, $0.path) }
+        let all = projects.map { (id: $0.id, path: $0.path, parent: $0.parentID) }
+        Task.detached(priority: .utility) {
+            var found: [UUID: [Worktrees.Entry]] = [:]
+            for (id, path) in tops where Worktrees.isInRepository(path) {
+                // Only a repository's main folder lists its worktrees.
+                guard let entries = Worktrees.list(in: path), let main = entries.first,
+                      Worktrees.normalize(main.path) == Worktrees.normalize(path) else { continue }
+                found[id] = Worktrees.shown(entries)
+            }
+            let plan = Worktrees.plan(projects: all, found: found)
+            await MainActor.run { self.apply(plan) }
+        }
+    }
+
+    private func apply(_ plan: Worktrees.SyncPlan) {
+        syncing = false
+        for a in plan.add {
+            if let parent = project(id: a.parent) { addWorktree(of: parent, path: a.path, branch: a.branch) }
+        }
+        for id in plan.drop {
+            guard let w = project(id: id), !w.hasRunningProcess else { continue }
+            AppDelegate.shared?.projectWillBeRemoved(w)
+            remove(w)
+        }
     }
 
     func rename(_ project: Project, to name: String) {
@@ -164,37 +239,52 @@ final class ProjectStore: ObservableObject {
     enum Row: Identifiable {
         case group(ProjectGroup, count: Int)
         case project(Project, number: Int?)
+        /// A worktree being made under `parent`.
+        case creating(CreatingWorktree)
+        /// The field for a new worktree's branch, under `parent`.
+        case naming(parent: UUID)
 
         var id: String {
             switch self {
             case .group(let g, _): "g-\(g.id)"
             case .project(let p, _): "p-\(p.id)"
+            case .creating(let c): "c-\(c.id)"
+            case .naming(let parent): "n-\(parent)"
             }
         }
     }
 
     /// Projects with no group first, then each group under its header
-    /// (a collapsed group shows its header only). Visible projects are
-    /// numbered 1…9 for ⌘1…⌘9. A filter gives a flat list of matches.
-    func rows(filter: String) -> [Row] {
+    /// (a collapsed group shows its header only); each project followed by
+    /// its worktrees. Visible projects and worktrees are numbered 1…9 for
+    /// ⌘1…⌘9. A filter gives a flat list of matches (a worktree matches by
+    /// its project's name too). `naming`: the project whose new worktree's
+    /// branch is being typed.
+    func rows(filter: String, naming: UUID? = nil) -> [Row] {
         var rows: [Row] = []
         var n = 0
         func next() -> Int? { n += 1; return n <= 9 ? n : nil }
         let query = filter.trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
-            for p in projects where p.name.localizedCaseInsensitiveContains(query) || p.path.localizedCaseInsensitiveContains(query) {
+            for p in projects where displayName(p).localizedCaseInsensitiveContains(query) || p.path.localizedCaseInsensitiveContains(query) {
                 rows.append(.project(p, number: next()))
             }
             return rows
         }
-        let known = Set(groups.map(\.id))
-        for p in projects where p.groupID == nil || !known.contains(p.groupID!) {
+        // A worktree whose project is gone stands on its own.
+        let tops = projects.filter { parent(of: $0) == nil }
+        func add(_ p: Project) {
             rows.append(.project(p, number: next()))
+            for w in worktrees(of: p) { rows.append(.project(w, number: next())) }
+            for c in creatingWorktrees where c.parent == p.id { rows.append(.creating(c)) }
+            if naming == p.id { rows.append(.naming(parent: p.id)) }
         }
+        let known = Set(groups.map(\.id))
+        for p in tops where p.groupID == nil || !known.contains(p.groupID!) { add(p) }
         for g in groups {
-            let members = projects.filter { $0.groupID == g.id }
+            let members = tops.filter { $0.groupID == g.id }
             rows.append(.group(g, count: members.count))
-            if !g.collapsed { for p in members { rows.append(.project(p, number: next())) } }
+            if !g.collapsed { members.forEach(add) }
         }
         return rows
     }

@@ -122,6 +122,19 @@ dimmed), else every listed change ("Commit All"). The status is read
 again first, and nothing is committed if what would go in has changed
 since it was listed (an agent's new file).
 
+**Worktrees, as in Toasty** (`Rap/Projects/Worktrees.swift`). A project's
+git worktree is a project of its own, shown in the switcher under it,
+indented with the branch glyph (and a ⌘ number); the pill reads
+"claudia › branch". Right-click a project: New Worktree…, a branch name
+typed in place, then a "Creating…" row; it's made in
+`~/Rap Worktrees/<repo>/<branch>` (a new branch from HEAD, or an existing
+one), with the ignored files copied (not ignored folders; a
+`.worktreeinclude` adds more), and opened. Right-click a worktree: Remove
+Worktree… says what would be lost, then deletes its folder and branch
+(never the main branch). Worktrees made elsewhere (git, Claude Code) show
+up; those inside the project's own folder (a release script's checkout)
+don't. Kept simple: no reordering, no merge, no setup commands.
+
 **Tabs hold conversations and terminals.** A new tab (+, or ⌘T) is where
 you choose: start a conversation or open a terminal in it. That empty new
 tab isn't drawn yet.

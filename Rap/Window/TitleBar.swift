@@ -61,9 +61,15 @@ private struct ProjectPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                FolderGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .frame(width: 13, height: 13)
-                Text(state.project?.name ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
+                // A worktree: the branch glyph and "project › branch".
+                if state.project?.isWorktree == true {
+                    BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .frame(width: 13, height: 13)
+                } else {
+                    FolderGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .frame(width: 13, height: 13)
+                }
+                Text(state.project.map(store.displayName) ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.secondary)
             }
             .padding(.horizontal, 10)

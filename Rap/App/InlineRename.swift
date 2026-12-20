@@ -8,12 +8,17 @@ struct RenameField: View {
     @Binding var editing: Bool
     let initial: String
     var font: Font = Theme.control
+    /// Grey text while it's empty.
+    var prompt: String = ""
+    /// Losing focus keeps the text (renaming); false: it cancels (naming
+    /// something new, where clicking away shouldn't make it).
+    var saveOnBlur = true
     let commit: (String) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("", text: $text)
+        TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.faint))
             .textFieldStyle(.plain)
             .font(font)
             .foregroundStyle(Theme.text)
@@ -29,7 +34,7 @@ struct RenameField: View {
             }
             .onSubmit { finish(save: true) }
             .onExitCommand { finish(save: false) }
-            .onChange(of: focused) { _, now in if !now { finish(save: true) } }
+            .onChange(of: focused) { _, now in if !now { finish(save: saveOnBlur) } }
     }
 
     private func finish(save: Bool) {

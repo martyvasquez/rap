@@ -93,6 +93,7 @@ targets:
       - path: Rap/Projects/PaneLayout.swift
       - path: Rap/Projects/StateFile.swift
       - path: Rap/ConversationView/MarkdownBlocks.swift
+      - path: Rap/Projects/Worktrees.swift
       - path: Rap/Activity/NotificationList.swift
       - path: Rap/Terminal/ProgramStatus.swift
     settings:
