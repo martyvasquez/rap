@@ -61,7 +61,8 @@ private struct ProjectPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                // A worktree: the branch glyph and "project › branch".
+                // A worktree: the branch glyph and its own name (its project is
+                // in the dropdown, above it).
                 if state.project?.isWorktree == true {
                     BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         .frame(width: 13, height: 13)
@@ -69,7 +70,12 @@ private struct ProjectPill: View {
                     FolderGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         .frame(width: 13, height: 13)
                 }
-                Text(state.project.map(store.displayName) ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
+                // A long name is cut short, not pushing the tabs over; all of
+                // it on hover.
+                Text(state.project?.name ?? "Projects").font(Theme.controlMedium).foregroundStyle(Theme.text).lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 200, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.secondary)
             }
             .padding(.horizontal, 10)
@@ -79,7 +85,7 @@ private struct ProjectPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Projects (⌘P)")
+        .help(state.project.map { "\(store.displayName($0)) — Projects (⌘P)" } ?? "Projects (⌘P)")
     }
 
 }

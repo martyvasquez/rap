@@ -124,8 +124,9 @@ since it was listed (an agent's new file).
 
 **Worktrees, as in Toasty** (`Rap/Projects/Worktrees.swift`). A project's
 git worktree is a project of its own, shown in the switcher under it,
-indented with the branch glyph (and a ⌘ number); the pill reads
-"claudia › branch". Right-click a project: New Worktree…, a branch name
+indented with the branch glyph (and a ⌘ number); the pill shows the
+branch glyph and the worktree's own name (its project on hover). A pill's
+name is at most 200 points wide, cut short with "…". Right-click a project: New Worktree…, a branch name
 typed in place, then a "Creating…" row; it's made in
 `~/Rap Worktrees/<repo>/<branch>` (a new branch from HEAD, or an existing
 one), with the ignored files copied (not ignored folders; a
