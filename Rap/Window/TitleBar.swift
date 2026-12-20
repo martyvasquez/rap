@@ -61,11 +61,11 @@ private struct ProjectPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                // A worktree: the branch glyph in place of the folder, and its
+                // A worktree: the folder-git glyph in place of the folder, and its
                 // project's name; the Git button says which worktree (its
                 // branch), so the header doesn't say it twice.
                 if state.project?.isWorktree == true {
-                    BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    FolderGitGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                         .frame(width: 13, height: 13)
                 } else {
                     FolderGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
