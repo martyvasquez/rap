@@ -120,15 +120,21 @@ final class Project: ObservableObject, Identifiable {
     let path: String
     @Published var name: String
     @Published var groupID: UUID?
+    /// A git worktree's project: the project it's a worktree of, under
+    /// which it's shown (Worktrees.swift). It goes in that one's group.
+    let parentID: UUID?
     @Published private(set) var tabs: [Tab] = []
     @Published private(set) var selectedTabID: UUID?
 
-    init(id: UUID = UUID(), path: String, name: String? = nil, groupID: UUID? = nil) {
+    init(id: UUID = UUID(), path: String, name: String? = nil, groupID: UUID? = nil, parentID: UUID? = nil) {
         self.id = id
         self.path = path
         self.name = name ?? (path as NSString).lastPathComponent
         self.groupID = groupID
+        self.parentID = parentID
     }
+
+    var isWorktree: Bool { parentID != nil }
 
     var selectedTab: Tab? { tabs.first { $0.id == selectedTabID } }
     var selectedIndex: Int? { tabs.firstIndex { $0.id == selectedTabID } }
@@ -456,6 +462,8 @@ final class Project: ObservableObject, Identifiable {
         var name: String
         var path: String
         var groupID: UUID?
+        /// A worktree's project (absent for others, and before worktrees).
+        var parentID: UUID?
         var tabs: [SavedTab]
         var selectedTab: Int?
     }
@@ -555,13 +563,13 @@ final class Project: ObservableObject, Identifiable {
     }
 
     var saved: Saved {
-        Saved(id: id, name: name, path: path, groupID: groupID,
+        Saved(id: id, name: name, path: path, groupID: groupID, parentID: parentID,
               tabs: tabs.compactMap(Self.savedTab),
               selectedTab: selectedIndex.map { i in tabs[..<i].filter { Self.savedTab($0) != nil }.count })
     }
 
     convenience init(saved: Saved) {
-        self.init(id: saved.id, path: saved.path, name: saved.name, groupID: saved.groupID)
+        self.init(id: saved.id, path: saved.path, name: saved.name, groupID: saved.groupID, parentID: saved.parentID)
         for s in saved.tabs {
             let tab = addTab(select: false)
             tab.customName = s.tabName

@@ -29,6 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Git commands (a commit's hooks) get the user's shell environment.
         ClaudeEnvironment.resolve { env in GitChanges.shellEnvironment.withLock { $0 = env.variables } }
         restoreWindows()
+        // Worktrees made or removed while Rap wasn't running; and on coming back.
+        store.syncWorktrees()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ProjectStore.shared.syncWorktrees() }
+        }
         #if DEBUG
         DebugPerf.runIfAsked(in: current?.state.project)
         #endif
@@ -473,11 +478,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.save(windows: windows.map(\.saved))
     }
 
-    /// Windows showing a project that's going away switch to another.
+    /// Windows showing a project that's going away (and its worktrees, which
+    /// go with it) switch to another: a worktree's window to its project.
     func projectWillBeRemoved(_ project: Project) {
-        for w in windows where w.state.project?.id == project.id {
+        let going = Set([project.id] + store.worktrees(of: project).map(\.id))
+        for w in windows {
+            guard let id = w.state.project?.id, going.contains(id) else { continue }
             let shown = Set(windows.compactMap { $0.state.project?.id })
-            w.state.project = store.projects.first { $0.id != project.id && !shown.contains($0.id) }
+            let parent = store.parent(of: project).flatMap { going.contains($0.id) || shown.contains($0.id) ? nil : $0 }
+            w.state.project = parent ?? store.projects.first { !going.contains($0.id) && !shown.contains($0.id) }
         }
     }
 

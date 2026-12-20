@@ -543,7 +543,76 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             remove: { [weak self] p in
                 FloatingPanel.shared.close()
                 self?.remove(p)
+            },
+            newWorktree: { [weak self] parent, branch in self?.createWorktree(of: parent, branch: branch) },
+            removeWorktree: { [weak self] w in
+                FloatingPanel.shared.close()
+                self?.removeWorktree(w)
             })
+    }
+
+    // MARK: Worktrees (Worktrees.swift)
+
+    /// Makes the worktree (a "Creating…" row under its project meanwhile),
+    /// then opens it here.
+    func createWorktree(of parent: Project, branch: String) {
+        let pending = ProjectStore.CreatingWorktree(parent: parent.id, name: Worktrees.branchName(branch))
+        store.creatingWorktrees.append(pending)
+        let folder = parent.path
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try Worktrees.create(from: folder, branch: branch) }
+            }.value
+            store.creatingWorktrees.removeAll { $0.id == pending.id }
+            switch result {
+            case .success(let made):
+                let w = store.addWorktree(of: parent, path: made.path, branch: made.branch)
+                FloatingPanel.shared.close()
+                AppDelegate.shared.open(w, in: self)
+            case .failure(let error):
+                alert("Couldn’t create the worktree", error.localizedDescription)
+            }
+        }
+    }
+
+    /// Says what would be lost, then deletes the worktree's folder and branch.
+    private func removeWorktree(_ w: Project) {
+        guard let window else { return }
+        let path = w.path
+        Task {
+            let removal = await Task.detached(priority: .userInitiated) { Worktrees.removal(of: path) }.value
+            let alert = NSAlert()
+            alert.messageText = "Remove the worktree “\(store.displayName(w))”?"
+            if let removal {
+                alert.informativeText = Worktrees.removalMessage(removal, running: w.hasRunningProcess)
+                if removal.uncommitted > 0 || removal.unsaved > 0 { alert.alertStyle = .critical }
+                alert.addButton(withTitle: "Remove Worktree")
+            } else {
+                alert.informativeText = "Git doesn’t list it as a worktree any more. It’s taken off Rap’s list; its folder isn’t touched."
+                alert.addButton(withTitle: "Remove from Rap")
+            }
+            alert.addButton(withTitle: "Cancel")
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertFirstButtonReturn else { return }
+                AppDelegate.shared.projectWillBeRemoved(w)
+                self.store.remove(w)
+                guard let removal else { return }
+                Task {
+                    let failed = await Task.detached(priority: .userInitiated) { () -> String? in
+                        do { try Worktrees.remove(removal); return nil } catch { return error.localizedDescription }
+                    }.value
+                    if let failed { self.alert("Couldn’t remove the worktree", failed) }
+                }
+            }
+        }
+    }
+
+    private func alert(_ title: String, _ message: String) {
+        guard let window else { return }
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = message
+        a.beginSheetModal(for: window)
     }
 
     // MARK: Projects

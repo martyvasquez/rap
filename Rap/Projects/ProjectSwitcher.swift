@@ -10,6 +10,9 @@ struct SwitcherActions {
     var rename: (Project) -> Void
     var renameGroup: (ProjectGroup) -> Void
     var remove: (Project) -> Void
+    /// A worktree of the project, on a branch named so (Worktrees.swift).
+    var newWorktree: (Project, String) -> Void
+    var removeWorktree: (Project) -> Void
 }
 
 /// The project pill's popover (MonoGroups): a filter, groups as
@@ -25,6 +28,8 @@ struct ProjectSwitcher: View {
     @State private var renaming: UUID?
     /// A hold just started renaming: the click that ends it does nothing else.
     @State private var swallowClick = false
+    /// The project whose new worktree's branch is being typed.
+    @State private var namingWorktree: UUID?
     /// The row a drag is over ("p-<id>" or "g-<id>"), and which half: the
     /// drop goes above it or below it.
     @State private var dropTarget: String?
@@ -33,7 +38,7 @@ struct ProjectSwitcher: View {
     private var canReorder: Bool { query.isEmpty }
     @FocusState private var filterFocused: Bool
 
-    private var rows: [ProjectStore.Row] { store.rows(filter: state.switcherFilter) }
+    private var rows: [ProjectStore.Row] { store.rows(filter: state.switcherFilter, naming: namingWorktree) }
 
     private var projectsShown: [Project] {
         rows.compactMap { if case .project(let p, _) = $0 { p } else { nil } }
@@ -50,6 +55,8 @@ struct ProjectSwitcher: View {
                         switch row {
                         case .group(let g, let count): groupHeader(g, count: count)
                         case .project(let p, let n): projectRow(p, number: n)
+                        case .creating(let c): creatingRow(c)
+                        case .naming(let parent): namingRow(parent)
                         }
                     }
                     if !query.isEmpty && projectsShown.isEmpty {
@@ -69,6 +76,8 @@ struct ProjectSwitcher: View {
         .onAppear {
             highlighted = state.project?.id ?? projectsShown.first?.id
             filterFocused = true
+            // Worktrees made or removed elsewhere (git, Claude Code) show up.
+            store.syncWorktrees()
         }
         .onChange(of: state.switcherFilter) {
             highlighted = projectsShown.first?.id
@@ -76,6 +85,8 @@ struct ProjectSwitcher: View {
         }
         .onChange(of: store.groups) { FloatingPanel.shared.fitToContent() }
         .onChange(of: store.projects.count) { FloatingPanel.shared.fitToContent() }
+        .onChange(of: store.creatingWorktrees) { FloatingPanel.shared.fitToContent() }
+        .onChange(of: namingWorktree) { FloatingPanel.shared.fitToContent() }
     }
 
     // MARK: Filter
@@ -174,12 +185,20 @@ struct ProjectSwitcher: View {
                     }
                 }
                 .frame(width: 16)
+                // A worktree, under its project: indented, with the branch glyph
+                // (in a filtered list, "project › branch" instead).
+                if p.isWorktree && query.isEmpty {
+                    BranchGlyph().stroke(Theme.secondary, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                        .frame(width: 11, height: 11)
+                        .padding(.leading, 6)
+                }
                 if renaming == p.id {
                     RenameField(editing: renamingBinding(p.id), initial: p.name, font: current ? Theme.controlMedium : Theme.control) {
                         store.rename(p, to: $0)
                     }
                 } else {
-                    Text(p.name).font(current ? Theme.controlMedium : Theme.control).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(p.isWorktree && !query.isEmpty ? store.displayName(p) : p.name)
+                        .font(current ? Theme.controlMedium : Theme.control).foregroundStyle(Theme.text).lineLimit(1)
                         .truncationMode(.tail)
                         .holdToRename { startRename(p.id) }
                 }
@@ -196,14 +215,33 @@ struct ProjectSwitcher: View {
         .onHover { if $0 { highlighted = p.id } }
         .help(p.path)
         .overlay(alignment: dropBelow ? .bottom : .top) { if dropTarget == "p-\(p.id)" && draggingProject { DropLine(below: dropBelow) } }
-        .modifier(Reorder(enabled: canReorder, payload: "project:\(p.id)", id: "p-\(p.id)", target: $dropTarget,
+        // A worktree goes with its project: it isn't dragged, or dropped on.
+        .modifier(Reorder(enabled: canReorder && !p.isWorktree, payload: "project:\(p.id)", id: "p-\(p.id)", target: $dropTarget,
                           below: $dropBelow, dragging: $dragging) { item, below in
             dropOnProject(item, p, below: below)
         })
         .contextMenu {
+            if p.isWorktree {
+                Button("Open in New Window") { actions.openInNewWindow(p) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
+                Divider()
+                Button("Remove Worktree…") { actions.removeWorktree(p) }
+            } else {
+                projectMenu(p)
+            }
+        }
+    }
+
+    @ViewBuilder private func projectMenu(_ p: Project) -> some View {
             Button("Open in New Window") { actions.openInNewWindow(p) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path)]) }
             Button("Rename…") { actions.rename(p) }
+            if Worktrees.isInRepository(p.path) {
+                Button("New Worktree…") {
+                    state.switcherFilter = ""
+                    namingWorktree = p.id
+                }
+            }
             Divider()
             Menu("Move to Group") {
                 ForEach(store.groups) { g in
@@ -219,6 +257,41 @@ struct ProjectSwitcher: View {
             }
             Divider()
             Button("Remove from Rap…") { actions.remove(p) }
+    }
+
+    // MARK: New worktrees
+
+    /// Where a worktree row's name starts: past the check column, the
+    /// indent and the glyph.
+    private func worktreeLead<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 8) {
+            Color.clear.frame(width: 16)
+            BranchGlyph().stroke(Theme.faint, style: .init(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                .frame(width: 11, height: 11)
+                .padding(.leading, 6)
+            content()
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+    }
+
+    /// The new worktree's branch, typed under its project; ⏎ makes it, Esc
+    /// or clicking away doesn't.
+    private func namingRow(_ parent: UUID) -> some View {
+        worktreeLead {
+            RenameField(editing: Binding(get: { namingWorktree == parent }, set: { if !$0, namingWorktree == parent { namingWorktree = nil } }),
+                        initial: "", prompt: "Branch name", saveOnBlur: false) { name in
+                guard let p = store.project(id: parent), !Worktrees.branchName(name).isEmpty else { return }
+                actions.newWorktree(p, name)
+            }
+        }
+    }
+
+    private func creatingRow(_ c: ProjectStore.CreatingWorktree) -> some View {
+        worktreeLead {
+            Text("Creating “\(c.name)”…").font(Theme.control).foregroundStyle(Theme.secondary).lineLimit(1)
+            ProgressView().controlSize(.mini)
         }
     }
 
