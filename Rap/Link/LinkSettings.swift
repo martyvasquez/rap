@@ -21,7 +21,7 @@ struct DevicesPane: View {
                     }
                 }
             } footer: {
-                Text("Devices signed in to your iCloud account connect by themselves; there’s nothing to pair. They reach this Mac directly, so it has to be awake.")
+                Text("Devices signed in to your iCloud account connect by themselves; there’s nothing to pair. This Mac has to be awake to be reached: Rap doesn’t keep it awake, and a sleeping Mac won’t answer.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
