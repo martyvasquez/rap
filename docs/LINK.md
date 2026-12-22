@@ -46,7 +46,27 @@ No behaviour changes: nothing in the app calls this yet.
   on the one line: "Always allow git push in rap", "… this session", "… everywhere", or
   "Allow all edits this session" (`Rap/Agent/AlwaysAllow.swift`, used by the card too). It
   answers as the card does, by allowing with the rules Claude Code suggested. The card's
-  "Deny and tell Claude what to do instead" takes typed text and isn't offered.
+  "Deny and tell Claude what to do instead" takes typed text and isn't offered. The label
+  says all of what's allowed: it used to stop at 60 characters with no sign (seen on the
+  device as "Always allow ls /private/tmp/claude-501/-Users-martyvasquez-Development-r in
+  claudia", Rap's cut, not Claude Code's rule), on the Mac's card too. Past 300 characters
+  it ends in "…". A rule's trailing `:*` (anything that starts so) isn't shown, as before.
+- **A choice's kind is what the agent said it means**: `allowOnce`, `allowAlways`,
+  `rejectOnce`, `rejectAlways`, `rejectAndStop`, or `other`. `rejectAlways` was added after
+  the quick-answer check (2026-12-22): Rap filed ACP's `reject_always` under `rejectOnce`, so
+  Grok's "No, and don't ask again for this command" reached a device as a one-time refusal,
+  and with two of those Grok had no quick Deny. An ACP kind Rap doesn't know is `other` now
+  (it was taken for `allowOnce`). A lasting choice, either way, and `other` are never a
+  quick answer.
+- **Adding a kind, from now on.** `WireChoice.Kind` reads a kind it doesn't know as `other`
+  (as `WireToolKind` does), so a client built from 2026-12-22 on keeps reading an event and
+  a descriptor that carry a newer kind, and offers that choice by its label. That, or a new
+  contract version, is the rule for anything added to an enum on the wire. **`rap-session/1`
+  was not bumped for `rejectAlways`:** a bump would turn away every client on the old
+  contract for everything, where not bumping breaks only a request that offers a
+  "reject always" (an ACP agent's). A client built before 2026-12-22 can't read such a
+  request's event, nor attach to a conversation while one waits. The one client there is,
+  the MacLink test app, is rebuilt with the contract.
 - **JSON as JSON**, not bytes inside bytes: smaller, and readable in a log.
 - **Large events.** The link refuses a frame over 64 KiB and an event rides in one as base64,
   so about 47 KB is the most one event can be. A Write's input is a whole file. An event over
@@ -92,7 +112,8 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   0.2.1; before, the first and second in the list, which for Grok were "don't ask again" and
   an approval), by what a choice means (`RemoteAnswer.quick`):
   Approve is the one choice that allows this once, and never one that allows from now on;
-  Deny is the one that refuses this once, else the one that refuses and stops the turn.
+  Deny is the one that refuses this once, else the one that refuses and stops the turn,
+  and never one that refuses from now on.
   Where that isn't one choice the button answers nothing and the device says to open the
   app: a plan has no quick Approve (three ways to start), a question has neither. An
   attention carries a request's first four choices; a quick answer past those isn't sent.

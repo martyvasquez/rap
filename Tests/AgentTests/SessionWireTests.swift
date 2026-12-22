@@ -232,6 +232,14 @@ import Testing
         #expect(label([["type": "addDirectories", "directories": ["/tmp/elsewhere"], "destination": "session"]])
                 == ["Always allow /tmp/elsewhere this session"])
         #expect(label([["type": "setMode", "mode": "acceptEdits", "destination": "session"]]) == ["Allow all edits this session"])
+        // All of what's allowed is said: a long path isn't cut partway (it was, at 60 characters).
+        let path = "ls /private/tmp/claude-501/-Users-martyvasquez-Development-rap-poc/scratchpad/results"
+        #expect(label([["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": path + ":*"]], "destination": "localSettings"]])
+                == ["Always allow \(path) in rap"])
+        // Past 300 characters it's shortened, and shows that it was.
+        let many: [JSONObject] = (1...12).map { ["toolName": "Bash", "ruleContent": "cat /a/long/enough/path/to/add/up/file-\($0).txt:*"] }
+        let long = label([["type": "addRules", "rules": many, "destination": "session"]])[0]
+        #expect(long.hasSuffix("… this session") && long.count == "Always allow ".count + 300 + "… this session".count)
         // The card and the device are worded from the one place.
         let p = claude("Bash", ["command": "ls"], suggestions: [["type": "addRules", "rules": rules, "destination": "localSettings"]])
         let card = p.alwaysAllow(projectName: "rap")
@@ -252,12 +260,23 @@ import Testing
         #expect(quick(claude("Bash", ["command": "git push"], suggestions: [rule])) == ["Allow once", "Deny"])
         #expect(quick(claude("Bash", ["command": "git push"])) == ["Allow once", "Deny"])
         // Grok lists "don't ask again" first and an approval second.
+        // Its choices as they arrived on the device, 2026-12-22: the fourth refuses from now on,
+        // and isn't the quick Deny any more than "don't ask again" is the quick Approve.
         let grok = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "rm -rf build", choices: [
-            PermissionChoice(id: "a", label: "Yes, and don't ask again for bash commands", kind: .allowAlways),
-            PermissionChoice(id: "b", label: "Yes, proceed", kind: .allowOnce),
-            PermissionChoice(id: "c", label: "No, and tell Grok what to do differently", kind: .rejectOnce),
+            PermissionChoice(id: "always-allow", label: "Yes, and don't ask again for bash commands", kind: .allowAlways),
+            PermissionChoice(id: "allow-once", label: "Yes, proceed", kind: .allowOnce),
+            PermissionChoice(id: "reject-once", label: "No, and tell Grok what to do differently", kind: .rejectOnce),
+            PermissionChoice(id: "reject-always", label: "No, and don't ask again for this command", kind: .rejectAlways),
         ])
         #expect(quick(grok) == ["Yes, proceed", "No, and tell Grok what to do differently"])
+        #expect(RemoteAnswer.answers(to: grok, autoModeOffered: false, projectName: "rap").map(\.choice.kind)
+                == [.allowAlways, .allowOnce, .rejectOnce, .rejectAlways])
+        // Only lasting answers, or kinds Rap doesn't know: neither button answers.
+        let lasting = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
+            PermissionChoice(id: "a", label: "Always", kind: .allowAlways), PermissionChoice(id: "b", label: "Never", kind: .rejectAlways),
+            PermissionChoice(id: "c", label: "Maybe", kind: .other)])
+        #expect(quick(lasting) == [nil, nil])
+        #expect(RemoteAnswer.answers(to: lasting, autoModeOffered: false, projectName: "rap").map(\.choice.kind) == [.allowAlways, .rejectAlways, .other])
         // Codex: refusing once is preferred to refusing and stopping.
         let codex = PermissionRequest(id: "7", kind: .execute, title: "Run this command?", summary: "touch a.txt",
                                       choices: CodexProvider.choices(nil, forCommand: true).choices)

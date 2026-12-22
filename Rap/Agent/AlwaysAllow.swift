@@ -8,13 +8,19 @@ extension PermissionRequest {
     struct AlwaysAllow {
         /// "Always allow", or "Allow all edits this session".
         var title: String
-        /// What and where, beside the title: "git push in rap".
+        /// What and where, beside the title: "git push in rap". All of what's allowed: an
+        /// approval doesn't hide part of it. (Past `longestAlwaysAllow` characters it ends in "…", so
+        /// it shows that it was shortened; it used to stop at 60 with no sign, partway
+        /// through a path.)
         var code: String?
         var detail: String
         /// The whole of it on one line, for a list that shows only labels:
         /// "Always allow git push in rap", "Always allow everywhere".
         var label: String
     }
+
+    /// The most of what's allowed that's shown: several long paths, not a page.
+    static let longestAlwaysAllow = 300
 
     /// Nil when Claude Code suggests no rule (or for another provider, whose
     /// own choices say it).
@@ -48,7 +54,8 @@ extension PermissionRequest {
         let joined = what.filter { !$0.isEmpty }.joined(separator: ", ")
         let detail = destination == "this session" ? "You won’t be asked again this session."
             : destination == "everywhere" ? "You won’t be asked again in any project." : "You won’t be asked again in this project."
-        let code = joined.isEmpty ? nil : String(joined.prefix(60)) + " " + destination
+        let shown = joined.count > Self.longestAlwaysAllow ? String(joined.prefix(Self.longestAlwaysAllow)) + "…" : joined
+        let code = joined.isEmpty ? nil : shown + " " + destination
         return AlwaysAllow(title: "Always allow", code: code, detail: detail, label: "Always allow " + (code ?? destination))
     }
 }

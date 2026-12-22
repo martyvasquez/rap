@@ -35,7 +35,8 @@ struct RemoteAnswer {
     /// - Approve: the one answer that allows this once. None when there are several (a plan's
     ///   ways to start) or none. Never one that allows from now on.
     /// - Deny: the answer that refuses this once and lets the agent go on, else the one that
-    ///   refuses and stops the turn. None when there are several of those.
+    ///   refuses and stops the turn. None when there are several of those. Never one that
+    ///   refuses from now on (Grok's "No, and don't ask again for this command").
     /// - A question has neither: an option isn't an approval, and "Skip" refuses nothing.
     static func quick(_ answers: [RemoteAnswer], to p: PermissionRequest) -> (approve: Int?, deny: Int?) {
         func only(_ kind: WireChoice.Kind) -> Int? {
@@ -55,7 +56,9 @@ struct RemoteAnswer {
                 case .allowOnce: .allowOnce
                 case .allowAlways: .allowAlways
                 case .rejectOnce: .rejectOnce
+                case .rejectAlways: .rejectAlways
                 case .rejectAndStop: .rejectAndStop
+                case .other: .other
                 }
                 return RemoteAnswer(choice: WireChoice(id: c.id, label: c.label, kind: kind), decision: .choice(c.id))
             }

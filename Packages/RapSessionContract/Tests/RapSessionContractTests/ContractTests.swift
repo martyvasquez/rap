@@ -85,6 +85,25 @@ import Testing
         #expect(throws: (any Error).self) { try WireEvent(payload: Data(#"{"kind":{"update":{"type":"blockDelta","id":"0"}}}"#.utf8)) }
     }
 
+    @Test func aChoiceKindFromANewerHostReadsAsOtherAndWhatItIsInStillDecodes() throws {
+        // A request with a kind this version has never heard of, in an event and in a descriptor.
+        let request = #"{"id":"r1","toolName":"","kind":"execute","choices":[{"id":"a","label":"Yes","kind":"allowOnce"},"#
+            + #"{"id":"b","label":"Yes, for an hour","kind":"allowForAWhile"},{"id":"c","label":"Never","kind":"rejectAlways"}]}"#
+        let event = try WireEvent(payload: Data(#"{"kind":{"permissionRequested":\#(request)}}"#.utf8))
+        guard case .permissionRequested(let p) = event.kind else { Issue.record("not a request"); return }
+        #expect(p.choices.map(\.kind) == [.allowOnce, .other, .rejectAlways])
+        #expect(p.choices.map(\.label) == ["Yes", "Yes, for an hour", "Never"])
+        let summary = #"{"id":"ses_1","project":"p","folder":"f","provider":"grok","agentName":"Grok","title":"t","phase":"working","waiting":true}"#
+        let descriptor = try WireDescriptor(data: Data((#"{"launch":"l","summary":\#(summary),"#
+            + #""state":{"phase":"working","title":"t","mode":"default"},"requests":[\#(request)],"models":[],"modes":[]}"#).utf8))
+        #expect(descriptor.requests.first?.choices.map(\.kind) == [.allowOnce, .other, .rejectAlways])
+        // Every kind this version has crosses as itself.
+        for kind in WireChoice.Kind.allCases {
+            let c = WireChoice(id: "x", label: "X", kind: kind)
+            #expect(try SessionContract.decode(WireChoice.self, from: try SessionContract.encode(c)) == c)
+        }
+    }
+
     @Test func aToolKindFromANewerHostReadsAsOther() throws {
         let call = try SessionContract.decode(WireToolCall.self, from: Data(#"{"id":"1","name":"x","input":{},"kind":"levitate"}"#.utf8))
         #expect(call.kind == .other)

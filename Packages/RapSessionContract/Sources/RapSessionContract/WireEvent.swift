@@ -75,8 +75,32 @@ public struct WireState: Codable, Sendable, Equatable {
 
 /// One answer to a permission request.
 public struct WireChoice: Codable, Sendable, Equatable, Identifiable {
-    public enum Kind: String, Codable, Sendable, Equatable {
-        case allowOnce, allowAlways, rejectOnce, rejectAndStop
+    /// What picking it means. A client offers every choice by its label whatever its kind;
+    /// the kind is for what goes by meaning (which one a quick Approve or Deny sends, which
+    /// are set apart as lasting).
+    ///
+    /// A kind this version doesn't know reads as `other`, which is never an approval or a
+    /// refusal to go by: the event and the descriptor it's in still decode, and the choice
+    /// can still be picked from the list. (From 2026-12-22. A client built before then fails
+    /// to decode a kind it doesn't know, and with it the whole event or descriptor: see
+    /// docs/LINK.md on adding kinds.)
+    public enum Kind: String, Codable, Sendable, Equatable, CaseIterable {
+        /// Allow this, this time.
+        case allowOnce
+        /// Allow this and what's like it from now on (a rule, a session, a mode).
+        case allowAlways
+        /// Refuse this, and the agent goes on.
+        case rejectOnce
+        /// Refuse this and what's like it from now on.
+        case rejectAlways
+        /// Refuse this and stop the turn.
+        case rejectAndStop
+        /// Something else, or a kind newer than this version.
+        case other
+
+        public init(from decoder: any Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+        }
     }
     public var id: String
     public var label: String

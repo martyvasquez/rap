@@ -178,7 +178,9 @@ struct PermissionRequest: Identifiable {
 
 /// One answer a provider offers to a request.
 struct PermissionChoice: Equatable {
-    enum Kind: Equatable { case allowOnce, allowAlways, rejectOnce, rejectAndStop }
+    /// `rejectAlways`: refuse this and what's like it from now on. `other`: a kind the agent
+    /// gave that Rap doesn't know, offered by its label and never taken for an approval.
+    enum Kind: Equatable { case allowOnce, allowAlways, rejectOnce, rejectAlways, rejectAndStop, other }
     var id: String
     var label: String
     var kind: Kind
