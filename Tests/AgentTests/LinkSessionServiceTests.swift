@@ -545,6 +545,35 @@ import Testing
         #expect(await service.blocked().isEmpty)
     }
 
+    @Test func eachWaitingRequestIsItsOwnAttentionAndAnAnswerReachesTheOneItNames() async throws {
+        conversation.post("write two files")
+        await settle()
+        permission("r1", "Write", ["file_path": "/tmp/project/a.txt", "content": "a"])
+        let q: JSONObject = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
+        permission("r2", "AskUserQuestion", ["questions": [q, q]])   // only the Mac can answer: left out
+        permission("r3", "Write", ["file_path": "/tmp/project/b.txt", "content": "b"])
+        await settle()
+        let blocked = await service.blocked()
+        #expect(blocked.map(\.request) == ["r1", "r3"] && Set(blocked.map(\.key)).count == 2)
+        #expect(blocked.allSatisfy { $0.sessionID == sessionID && $0.choices == ["Allow once", "Deny"] })
+        #expect(blocked[0].message.contains("a.txt") && blocked[1].message.contains("b.txt"))
+
+        // The second is answered; the first still waits.
+        try await service.answer(sessionID, request: "r3", "Deny")
+        #expect(conversation.requests.map(\.id) == ["r1", "r2"] && lastBehavior == "deny")
+        #expect(transport.responses.last?["request_id"] as? String == "r3")
+        // Answered already, or never there, or one a device can't answer: nothing else is answered in its place.
+        for gone in ["r3", "r9", "r2"] {
+            await #expect(throws: ProtocolError.self) { try await service.answer(sessionID, request: gone, "Allow once") }
+        }
+        await #expect(throws: ProtocolError.self) { try await service.answer(sessionID, request: "r1", "Always allow") }
+        #expect(conversation.requests.count == 2)
+        // Naming none (a device on an older link): the first.
+        try await service.answer(sessionID, "Allow once")
+        #expect(conversation.requests.map(\.id) == ["r2"] && lastBehavior == "allow")
+        #expect(await service.blocked().isEmpty)
+    }
+
     @Test func aRequestOnlyTheMacCanAnswerIsNotOfferedForAttention() async throws {
         conversation.post("ask me")
         await settle()

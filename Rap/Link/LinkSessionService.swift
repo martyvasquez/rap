@@ -370,11 +370,13 @@ final class LinkSessionService: SessionService, AttentionSource {
 
     // MARK: AttentionSource
 
-    /// A conversation's first request a device can answer, with the labels it's offered by.
-    private func attention(_ c: Conversation) -> (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)])? {
-        for r in c.requests {
+    private typealias Answerable = (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)])
+
+    /// A conversation's requests a device can answer, in order, each with the labels it's offered by.
+    private func answerable(_ c: Conversation) -> [Answerable] {
+        c.requests.compactMap { r in
             let answers = RemoteAnswer.answers(to: r.permission, autoModeOffered: c.autoModeAvailable)
-            guard !answers.isEmpty else { continue }
+            guard !answers.isEmpty else { return nil }
             // Told apart by label: two alike get a number.
             var seen: [String: Int] = [:]
             let labelled = answers.map { a -> (label: String, answer: RemoteAnswer) in
@@ -384,25 +386,34 @@ final class LinkSessionService: SessionService, AttentionSource {
             }
             return (r, labelled)
         }
-        return nil
     }
 
-    /// The conversations waiting on an answer a device can give.
+    /// Every request waiting on an answer a device can give: a notification each (rap-link
+    /// 0.2.0; before, a conversation's first).
     func blocked() async -> [AttentionHost.Blocked] {
-        hosted().compactMap { h in
+        hosted().flatMap { h -> [AttentionHost.Blocked] in
             let c = h.conversation
-            guard let a = attention(c) else { return nil }
-            let p = wire(a.request, in: c)
-            let what = [p.title, p.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-            return AttentionHost.Blocked(sessionID: SessionID(unchecked: SessionContract.sessionID(for: c.id)), title: c.displayTitle,
-                                         program: c.provider.agentName, message: what.isEmpty ? "Needs your decision" : what,
-                                         choices: a.answers.map(\.label))
+            return answerable(c).map { a in
+                let p = wire(a.request, in: c)
+                let what = [p.title, p.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+                return AttentionHost.Blocked(sessionID: SessionID(unchecked: SessionContract.sessionID(for: c.id)), request: a.request.id,
+                                             title: c.displayTitle, program: c.provider.agentName,
+                                             message: what.isEmpty ? "Needs your decision" : what, choices: a.answers.map(\.label))
+            }
         }
     }
 
+    /// An answer that names no request: the conversation's first.
     func answer(_ session: SessionID, _ choice: String) async throws {
+        try await answer(session, request: nil, choice)
+    }
+
+    func answer(_ session: SessionID, request: String?, _ choice: String) async throws {
         let c = try find(session.rawValue).conversation
-        guard let a = attention(c), let picked = a.answers.first(where: { $0.label == choice }) else {
+        let waiting = answerable(c)
+        // A request that's named and gone is not answered by way of another.
+        let asked = if let request { waiting.first { $0.request.id == request } } else { waiting.first }
+        guard let a = asked, let picked = a.answers.first(where: { $0.label == choice }) else {
             throw ProtocolError(.notFound, "that request is no longer waiting")
         }
         give(picked.answer, to: a.request, in: c)

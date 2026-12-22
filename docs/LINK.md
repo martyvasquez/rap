@@ -54,7 +54,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.3, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.2.0, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -74,13 +74,26 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   permission mode in the conversation's own menu, the never-ask one included (Marty's call:
   it can matter when you're out).
 - **Attention** (a notification on a device, through iCloud, for a request it can answer):
-  `LinkSessionService` is the link's `AttentionSource`, one request per conversation. From
-  rap-link 0.1.3 a device connected to this Mac at that moment isn't notified, since it
-  shows the request itself; if every device is connected the attention is held and sent
-  once one has gone. So after leaving the app on the phone with a request waiting, the
-  notification comes when the Mac sees the phone has gone: up to about 20 s (the link's
-  idle timeout) and a 3 s poll. A request that starts waiting while the phone is away is
-  sent at once, as before.
+  `LinkSessionService` is the link's `AttentionSource`. Every waiting request a device can
+  answer is its own notification, named by the request's id, and an answer goes to the
+  request it names (rap-link 0.2.0; before, only a conversation's first). An answer that
+  names none, from a device on an older link, goes to the first. Choices are labels, as in
+  the app: "Always allow" is left out, and a request with no choices (several questions)
+  isn't offered. A device connected to this Mac at that moment isn't notified, since it
+  shows the request itself (0.1.3); if every device is connected the attention is held and
+  sent once one has gone. So after leaving the app on the phone with a request waiting, the
+  notification comes about 3 s after the app leaves the screen with a client on rap-link
+  0.2.0 or later (it tells the Mac it's away, and the next 3 s poll sends it), and about
+  30 s with an older one (iOS keeps an app alive about 10 s, then the link's 20 s idle
+  timeout). A request that starts waiting while the phone is away is sent at once.
+  Settings ▸ Devices lists a device that's away as connected: it is, and can be reached.
+- **Tests that cross the link** (`Tests/AgentTests/LinkLoopbackTests.swift`): rap-link
+  0.2.0's `LoopbackLink` runs the real host engine around `LinkSessionService` in memory,
+  with a real client signed in to it. They cover the list, an attach's descriptor and
+  replay then live events, a large event in parts, each call a device makes (and a
+  refusal), and a connection lost mid-reply and resumed with nothing missing or twice. Not
+  covered there: the iCloud registry, so attention (tested at the `AttentionSource` level),
+  QUIC, and a restart of the host.
 - **Signing**: Rap Debug has the iCloud entitlement (`Rap/RapDebug.entitlements`) and a
   development profile; the release has neither and `LinkController` won't start without it.
   `Info.plist` has the local-network sentence.
