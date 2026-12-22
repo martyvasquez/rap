@@ -54,7 +54,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.2, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.3, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -73,6 +73,14 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   interrupt, answer a request with one of its choices, choose a model, and choose any
   permission mode in the conversation's own menu, the never-ask one included (Marty's call:
   it can matter when you're out).
+- **Attention** (a notification on a device, through iCloud, for a request it can answer):
+  `LinkSessionService` is the link's `AttentionSource`, one request per conversation. From
+  rap-link 0.1.3 a device connected to this Mac at that moment isn't notified, since it
+  shows the request itself; if every device is connected the attention is held and sent
+  once one has gone. So after leaving the app on the phone with a request waiting, the
+  notification comes when the Mac sees the phone has gone: up to about 20 s (the link's
+  idle timeout) and a 3 s poll. A request that starts waiting while the phone is away is
+  sent at once, as before.
 - **Signing**: Rap Debug has the iCloud entitlement (`Rap/RapDebug.entitlements`) and a
   development profile; the release has neither and `LinkController` won't start without it.
   `Info.plist` has the local-network sentence.
@@ -149,9 +157,12 @@ branch isn't on `main`). With a connection from `RapLinkClient`:
    `attached`, not only the first, and attach from 0 when it differs. A conversation keeps
    its id across a restart; its event numbers don't carry over.
    From rap-link 0.1.2 the link starts over by itself when a session's log was made again
-   (each log has an `epoch`, sent with every attach): after Rap restarts, and within one
-   launch when the switch in Settings ▸ Devices is turned off and on. Still compare `launch`
-   on every `attached`: an app that doesn't use `RapLinkClient` gets no help from the link.
+   (each log has an `epoch`, sent with every attach). That's whenever `launch` changes:
+   Rap restarted, or the switch in Settings ▸ Devices was turned off and on (the service is
+   made new, and its `launch` with it; seen on the device, 2026-12-22). A new log under the
+   same `launch` happens only when a followed conversation leaves the list and is asked for
+   again. Still compare `launch` on every `attached`: an app that doesn't use
+   `RapLinkClient` gets no help from the link.
 6. To answer a `permissionRequested`: `respond(session:request:choice:)` with one of its
    `choices`' ids. No choices: say it has to be answered on the Mac.
 
