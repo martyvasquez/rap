@@ -54,7 +54,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.1, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.2, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -148,6 +148,10 @@ branch isn't on `main`). With a connection from `RapLinkClient`:
    the link attaches again by itself with the old point, so compare `launch` on every
    `attached`, not only the first, and attach from 0 when it differs. A conversation keeps
    its id across a restart; its event numbers don't carry over.
+   From rap-link 0.1.2 the link starts over by itself when a session's log was made again
+   (each log has an `epoch`, sent with every attach): after Rap restarts, and within one
+   launch when the switch in Settings ▸ Devices is turned off and on. Still compare `launch`
+   on every `attached`: an app that doesn't use `RapLinkClient` gets no help from the link.
 6. To answer a `permissionRequested`: `respond(session:request:choice:)` with one of its
    `choices`' ids. No choices: say it has to be answered on the Mac.
 
