@@ -6,3 +6,5 @@ DerivedData/
 Rap.xcodeproj/
 # Built by scripts/build-ghostty-vt.sh (commit pinned in Vendor/GHOSTTY_VT_VERSION)
 Vendor/GhosttyVt.xcframework/
+# SwiftPM build output of the local packages
+Packages/*/.build/

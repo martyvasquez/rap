@@ -21,6 +21,10 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: "2.10.1"
+  # Rap's session contract ("rap-session/1"): the wire types a trusted device
+  # follows a conversation by (docs/LINK.md). Foundation only; also for iOS.
+  RapSessionContract:
+    path: Packages/RapSessionContract
 
 targets:
   Rap:
@@ -40,6 +44,7 @@ targets:
       - framework: Vendor/GhosttyVt.xcframework
         embed: false
       - package: Sparkle
+      - package: RapSessionContract
     info:
       path: Rap/Info.plist
       properties:
@@ -96,6 +101,10 @@ targets:
       - path: Rap/Projects/Worktrees.swift
       - path: Rap/Activity/NotificationList.swift
       - path: Rap/Terminal/ProgramStatus.swift
+      - path: Rap/Link
+      - path: Rap/ConversationView/ToolInfo.swift
+    dependencies:
+      - package: RapSessionContract
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.tests
