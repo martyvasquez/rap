@@ -20,7 +20,8 @@ public struct WireEvent: Codable, Sendable, Equatable {
         case permissionRequested(WirePermission)
         /// A request is no longer waiting: answered (here or on any device), or withdrawn.
         case permissionCancelled(id: String)
-        /// Phase, title, model or mode changed. Whole, not a difference.
+        /// Phase, title, model or mode changed, or the models or modes a device may choose.
+        /// Phase, title, model and mode are whole, not a difference.
         case state(WireState)
         /// A prompt was posted on the host, from its own window or by a device.
         case prompt(WirePrompt)
@@ -54,11 +55,21 @@ public struct WireState: Codable, Sendable, Equatable {
     public var phase: WirePhase
     /// As the host's tab names it.
     public var title: String
-    /// The model's id as the agent knows it; nil before one is known.
+    /// The model's id as the agent knows it. Before the agent has started: the one it will
+    /// start with, if the host knows. Nil: not known.
     public var model: String?
     public var mode: String
-    public init(phase: WirePhase, title: String, model: String?, mode: String) {
+    /// What `setModel` and `setMode` accept now, in a `state` event only when the list
+    /// changed (the agent started and said what it has, a mode became available). It replaces
+    /// the list from the descriptor or an earlier event. Absent: no change. A log's first
+    /// `state` has both. (Added after the first device session; a client that doesn't know
+    /// the keys ignores them.)
+    public var models: [WireModel]?
+    public var modes: [WireMode]?
+    public init(phase: WirePhase, title: String, model: String?, mode: String,
+                models: [WireModel]? = nil, modes: [WireMode]? = nil) {
         self.phase = phase; self.title = title; self.model = model; self.mode = mode
+        self.models = models; self.modes = modes
     }
 }
 

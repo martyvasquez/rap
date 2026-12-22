@@ -26,7 +26,7 @@ extension Conversation {
             if let seconds = item.elapsed { add(.toolElapsed(id: item.id, seconds: seconds), item) }
             if let result = item.result {
                 add(.toolResult(id: item.id, text: result, isError: item.resultIsError,
-                                raw: parent == nil ? item.toolUseResult.flatMap(JSONValue.init(any:)) : nil, parent: parent), item)
+                                raw: parent == nil ? WireRaw.value(item.toolUseResult) : nil, parent: parent), item)
             }
         }
 

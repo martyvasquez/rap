@@ -45,7 +45,8 @@ public struct WireDescriptor: Codable, Sendable, Equatable {
     public var state: WireState
     /// Requests waiting now.
     public var requests: [WirePermission]
-    /// What `setModel` and `setMode` accept from a device. Either may be empty.
+    /// What `setModel` and `setMode` accept from a device. Either may be empty. A later
+    /// `state` event with `models` or `modes` replaces that list.
     public var models: [WireModel]
     public var modes: [WireMode]
     public init(launch: String, summary: WireSummary, state: WireState, requests: [WirePermission],

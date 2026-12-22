@@ -6,7 +6,21 @@ import RapSessionContract
 /// (docs/LINK.md) follows a conversation as these.
 ///
 /// What doesn't cross in version 1: a prompt's images (their count does), and a tool result's
-/// `raw` when it isn't JSON (none is today: Claude Code's is, the others give none).
+/// `raw` when it isn't JSON (none is today: Claude Code's is, the others give none) or isn't
+/// small (`WireRaw`).
+
+/// A tool's own result (`raw`) as it crosses the link: only when it's small. Claude Code's
+/// repeats the tool's input (a Write's is the whole file again, an Edit's the file before and
+/// after), which the `tool` event has already carried; the result's text is what a device shows.
+enum WireRaw {
+    static let maxBytes = 2 * 1024
+
+    static func value(_ raw: Any?) -> JSONValue? {
+        guard let raw, let value = JSONValue(any: raw), let data = try? SessionContract.encode(value),
+              data.count <= maxBytes else { return nil }
+        return value
+    }
+}
 
 extension AgentUpdate {
     var wire: WireUpdate {
@@ -40,7 +54,7 @@ extension AgentUpdate {
         case .thinking(let text, let block): .thinking(text: text, block: block)
         case .tool(let call): .tool(call.wire)
         case .toolResult(let id, let text, let isError, let raw, let parent):
-            .toolResult(id: id, text: text, isError: isError, raw: raw.flatMap(JSONValue.init(any:)), parent: parent)
+            .toolResult(id: id, text: text, isError: isError, raw: WireRaw.value(raw), parent: parent)
         case .toolElapsed(let id, let seconds): .toolElapsed(id: id, seconds: seconds)
         case .notice(let t): .notice(t)
         case .warning(let t): .warning(t)
@@ -118,8 +132,18 @@ extension Conversation.Phase {
 }
 
 extension Conversation {
-    /// How it stands, apart from its transcript.
+    /// How it stands, apart from its transcript. Before the agent says which model it's on:
+    /// the one this tab will start with (chosen here, else the list's default).
     var wireState: WireState {
-        WireState(phase: phase.wire, title: displayTitle, model: model, mode: permissionMode)
+        WireState(phase: phase.wire, title: displayTitle, model: model ?? currentModel?.value ?? pickedModel, mode: permissionMode)
+    }
+
+    /// The models and modes a device may choose: the ones this conversation's own menus offer.
+    var wireModels: [WireModel] {
+        provider.capabilities.contains(.modelSwitch) ? models.map { WireModel(value: $0.value, name: $0.name) } : []
+    }
+
+    var wireModes: [WireMode] {
+        provider.capabilities.contains(.modes) ? menuModes.map { WireMode(id: $0.id, name: $0.name, detail: $0.detail) } : []
     }
 }

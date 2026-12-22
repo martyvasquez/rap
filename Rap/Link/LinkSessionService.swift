@@ -25,13 +25,21 @@ final class LinkSessionService: SessionService, AttentionSource {
 
     /// New each time the service is made: event numbers start again with it.
     let launch = UUID().uuidString
-    /// Entries kept per conversation. A long reply is thousands of deltas; the link's own
-    /// default (2,000) is one of those. To be set from what a real session measures.
+    /// Entries kept per conversation. What streams is joined before it's an entry (`heard`),
+    /// so a turn is a few entries for each second it streams and one for each settled thing.
     static let retention = 20_000
+    /// Streamed text waits this long, or until it's this large, to be one entry; a tool's
+    /// input as it's written is only a count (the settled `tool` has the input), and waits
+    /// longer. Anything else that happens in the conversation sends what's waiting first.
+    static let textDelay: Duration = .milliseconds(250)
+    static let inputDelay: Duration = .seconds(1)
+    static let maxDeltaBytes = 1024
     /// The longest prompt a device may send (the link's frame holds less than 64 KiB).
     static let maxPromptBytes = 32 * 1024
 
     private let hosted: () -> [HostedConversation]
+    private let textDelay: Duration
+    private let inputDelay: Duration
     private var followed: [UUID: Followed] = [:]
     private var listed: [WireSummary] = []
     private var timer: Timer?
@@ -39,21 +47,37 @@ final class LinkSessionService: SessionService, AttentionSource {
     private final class Followed {
         let conversation: Conversation
         let log: EventLog
+        /// What a device was last told: how it stands, and the models and modes it may choose.
         var state: WireState
+        var models: [WireModel]
+        var modes: [WireMode]
         /// The requests a device has been told are waiting.
         var requests: [String]
         var watching: [AnyCancellable] = []
         var refreshScheduled = false
+        /// Streamed pieces not yet an entry.
+        var pending: Pending?
+        var flushScheduled = false
         init(conversation: Conversation, log: EventLog) {
             self.conversation = conversation
             self.log = log
             state = conversation.wireState
+            models = conversation.wireModels
+            modes = conversation.wireModes
             requests = conversation.requests.map(\.id)
         }
     }
 
-    init(hosted: @escaping () -> [HostedConversation]) {
+    private enum Pending {
+        case text(block: String, text: String)
+        case input(characters: Int)
+    }
+
+    init(hosted: @escaping () -> [HostedConversation], textDelay: Duration = LinkSessionService.textDelay,
+         inputDelay: Duration = LinkSessionService.inputDelay) {
         self.hosted = hosted
+        self.textDelay = textDelay
+        self.inputDelay = inputDelay
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -111,15 +135,6 @@ final class LinkSessionService: SessionService, AttentionSource {
         r.permission.wire(cwd: c.cwd, autoModeOffered: c.autoModeAvailable)
     }
 
-    /// The modes a device may choose: the ones this conversation's own menu offers.
-    private func modes(_ c: Conversation) -> [AgentMode] {
-        c.provider.capabilities.contains(.modes) ? c.menuModes : []
-    }
-
-    private func models(_ c: Conversation) -> [AgentInfo.Model] {
-        c.provider.capabilities.contains(.modelSwitch) ? c.models : []
-    }
-
     // MARK: SessionService
 
     func sessionCount() async -> Int { hosted().count }
@@ -129,8 +144,7 @@ final class LinkSessionService: SessionService, AttentionSource {
         let c = h.conversation
         var d = WireDescriptor(launch: launch, summary: summary(h), state: c.wireState,
                                requests: c.requests.map { wire($0, in: c) },
-                               models: models(c).map { WireModel(value: $0.value, name: $0.name) },
-                               modes: modes(c).map { WireMode(id: $0.id, name: $0.name, detail: $0.detail) })
+                               models: c.wireModels, modes: c.wireModes)
         do {
             var data = try d.data()
             if data.count > SessionContract.maxPayloadBytes {
@@ -196,11 +210,11 @@ final class LinkSessionService: SessionService, AttentionSource {
             give(answer, to: waiting, in: c)
         case .setModel(let session, let model):
             let c = try find(session).conversation
-            guard models(c).contains(where: { $0.value == model }) else { throw ProtocolError(.invalid, "not one of its models") }
+            guard c.wireModels.contains(where: { $0.value == model }) else { throw ProtocolError(.invalid, "not one of its models") }
             c.setModel(model)
         case .setMode(let session, let mode):
             let c = try find(session).conversation
-            guard modes(c).contains(where: { $0.id == mode }) else { throw ProtocolError(.invalid, "not one of its modes") }
+            guard c.wireModes.contains(where: { $0.id == mode }) else { throw ProtocolError(.invalid, "not one of its modes") }
             c.setPermissionMode(mode)
         }
         guard let data = try? reply.data() else { throw ProtocolError(.internalError, "could not encode the reply") }
@@ -219,7 +233,10 @@ final class LinkSessionService: SessionService, AttentionSource {
         followed[c.id] = f
         for e in c.wireTranscript { append(e, to: f) }
         for r in c.requests { append(WireEvent(.permissionRequested(wire(r, in: c))), to: f) }
-        append(WireEvent(.state(f.state)), to: f)
+        var state = f.state
+        state.models = f.models
+        state.modes = f.modes
+        append(WireEvent(.state(state)), to: f)
         c.linkObserver = { [weak self, weak f] note in
             guard let self, let f else { return }
             self.heard(note, f)
@@ -233,13 +250,57 @@ final class LinkSessionService: SessionService, AttentionSource {
         f.watching = [
             c.$requests.sink { _ in refresh() }, c.$phase.sink { _ in refresh() }, c.$title.sink { _ in refresh() },
             c.$model.sink { _ in refresh() }, c.$permissionMode.sink { _ in refresh() },
+            c.$models.sink { _ in refresh() }, c.$offeredModes.sink { _ in refresh() },
         ]
         return f
     }
 
+    /// An entry (or, for a large event, its parts), after any streamed pieces that came before it.
     private func append(_ event: WireEvent, to f: Followed) {
+        flush(f)
+        write(event, to: f)
+    }
+
+    private func write(_ event: WireEvent, to f: Followed) {
         guard let payloads = try? event.payloads() else { return }
         for p in payloads { f.log.append(p) }
+    }
+
+    /// A streamed piece: joined to the ones waiting if it continues them. An agent sends a
+    /// reply a few characters at a time, and a tool's input likewise (a 58 KB Write was
+    /// 11,570 pieces): one entry each would fill the log in two large writes.
+    private func stream(_ piece: Pending, _ f: Followed) {
+        switch (f.pending, piece) {
+        case (.text(let block, let sofar)?, .text(let id, let more)) where block == id:
+            f.pending = .text(block: block, text: sofar + more)
+        case (.input(let sofar)?, .input(let more)):
+            f.pending = .input(characters: sofar + more)
+        default:
+            flush(f)
+            f.pending = piece
+        }
+        if case .text(_, let text)? = f.pending, text.utf8.count >= Self.maxDeltaBytes {
+            flush(f)
+            return
+        }
+        guard !f.flushScheduled else { return }
+        f.flushScheduled = true
+        let delay = if case .input = piece { inputDelay } else { textDelay }
+        Task { [weak self, weak f] in
+            try? await Task.sleep(for: delay)
+            guard let self, let f else { return }
+            f.flushScheduled = false
+            self.flush(f)
+        }
+    }
+
+    private func flush(_ f: Followed) {
+        guard let pending = f.pending else { return }
+        f.pending = nil
+        switch pending {
+        case .text(let block, let text): write(WireEvent(.update(.blockDelta(id: block, text: text))), to: f)
+        case .input(let n): write(WireEvent(.update(.inputDelta(characters: n))), to: f)
+        }
     }
 
     private func heard(_ note: Conversation.LinkNote, _ f: Followed) {
@@ -248,6 +309,16 @@ final class LinkSessionService: SessionService, AttentionSource {
             switch u {
             case .notice, .warning, .error:
                 break  // written into the transcript next: it comes as that line
+            case .blockDelta(let id, let text):
+                stream(.text(block: id, text: text), f)
+                return
+            case .inputDelta(let n):
+                stream(.input(characters: n), f)
+                return
+            case .activity where f.conversation.turnRunning:
+                // Claude Code's comes with every piece it streams, and says something only
+                // when no turn is running (one Rap didn't start): this is heard before it's applied.
+                return
             default:
                 append(WireEvent(.update(u.wire)), to: f)
             }
@@ -285,9 +356,13 @@ final class LinkSessionService: SessionService, AttentionSource {
         for id in f.requests where !ids.contains(id) { append(WireEvent(.permissionCancelled(id: id)), to: f) }
         for r in waiting where !f.requests.contains(r.id) { append(WireEvent(.permissionRequested(wire(r, in: c))), to: f) }
         f.requests = ids
-        let state = c.wireState
-        if state != f.state {
+        // The lists go with the state, each only when it changed.
+        var state = c.wireState
+        let models = c.wireModels, modes = c.wireModes
+        if state != f.state || models != f.models || modes != f.modes {
             f.state = state
+            if models != f.models { f.models = models; state.models = models }
+            if modes != f.modes { f.modes = modes; state.modes = modes }
             append(WireEvent(.state(state)), to: f)
         }
         checkList()

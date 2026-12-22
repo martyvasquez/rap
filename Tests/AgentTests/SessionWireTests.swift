@@ -166,7 +166,8 @@ import Testing
 
     @Test func aConversationsStateIsItsPhaseNameModelAndMode() {
         let c = Conversation(cwd: "/tmp/wire", makeSession: { _, _ in fatalError() })
-        #expect(c.wireState == WireState(phase: .idle, title: "New Conversation", model: nil, mode: c.permissionMode))
+        // Before the agent says: the model it will start with (the kept list's default), if any is known.
+        #expect(c.wireState == WireState(phase: .idle, title: "New Conversation", model: c.currentModel?.value, mode: c.permissionMode))
         c.apply(.session(id: "s", model: "claude-opus-5-5", mode: "plan"), live: true)
         c.apply(.title("Fix the build"), live: true)
         c.apply(.activity, live: true)
