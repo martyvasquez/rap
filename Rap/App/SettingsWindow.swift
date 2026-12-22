@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Rap ▸ Settings… (⌘,): a tabbed window, the tabs in its toolbar as in
-/// the system's own settings windows: Agents, Conversations, Notifications.
+/// the system's own settings windows: Agents, Conversations, Notifications
+/// (and, in Rap Debug for now, Devices: docs/LINK.md).
 /// The window takes each tab's height.
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
@@ -28,11 +29,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let controller = NSTabViewController()
         controller.tabStyle = .toolbar
         controller.transitionOptions = [.allowUserInteraction]
-        for (title, symbol, view) in [
+        var pages = [
             ("Agents", "cpu", AnyView(AgentsPane())),
             ("Conversations", "bubble.left.and.text.bubble.right", AnyView(ConversationsPane())),
             ("Notifications", "bell.badge", AnyView(NotificationsPane())),
-        ] {
+        ]
+        #if DEBUG
+        pages.append(("Devices", "macbook.and.iphone", AnyView(DevicesPane())))
+        #endif
+        for (title, symbol, view) in pages {
             let host = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
             host.sizingOptions = [.preferredContentSize]
             host.title = title   // the window's title while the tab shows
@@ -65,7 +70,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 }
 
 /// One tab: a grouped form at the window's width, as tall as it needs.
-private struct SettingsPane<Content: View>: View {
+struct SettingsPane<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         Form { content }

@@ -45,9 +45,47 @@ No behaviour changes: nothing in the app calls this yet.
 - **A launch id** in the descriptor and the list: event numbers start again when Rap does.
 - **A prompt's images** cross as a count.
 
-## Next: Rap as a host (Debug only)
+## Built: Rap as a host, Rap Debug only (branch `link-host`)
 
-Not started. `rap-link` at 0.1.0, a `SessionService` over `ProjectStore`'s conversations, the
-tap in `Conversation`, attention from `ActivityCenter`, the Devices page. Open before it:
-the iCloud container, the iCloud capability on the Debug app, what a device may do to the
-permission mode, the wording, and keeping the Mac awake.
+Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, nothing listens.
+
+- **Settings ▸ Devices** (Rap Debug only): one switch, "Use Rap from my other devices", and a
+  status line. Nothing to pair, approve or manage (decided with Marty, 2026-12-21). The link
+  finds devices through the owner's private iCloud database, which only devices signed in to
+  that account can write to, so a device that asks to connect is the owner's: `LinkController`
+  approves it at once. The link's revoke and forget aren't offered.
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.1.0, by URL): this Mac's key
+  in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
+  registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
+  its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
+  switch is on; on quitting, devices are told before the agents stop (about half a second).
+  Rap Debug calls itself "<Mac's name> (Rap Debug)", beside the test host on the same Mac.
+- **`Rap/Link/LinkSessionService.swift`**: the link's `SessionService` and `AttentionSource`
+  over the store's conversations. The session id is the conversation's id. A conversation's
+  log is made the first time a device asks: the transcript as it stands
+  (`TranscriptEvents.swift`, from the items, not the agent's saved history), then each thing
+  as it happens. 20,000 entries are kept (the link's default, 2,000, is one long reply).
+- **The hook in `Conversation`**: `linkObserver`, nil unless a device follows it. It hears each
+  update before it's applied, each line Rap writes, prompts posted and withdrawn. Requests
+  and state are read from what the conversation already publishes.
+- **What a device may do**: list, send a prompt (its own turn; the Mac's unsent draft stays),
+  interrupt, answer a request with one of its choices, choose a model, and choose any
+  permission mode in the conversation's own menu, the never-ask one included (Marty's call:
+  it can matter when you're out).
+- **Signing**: Rap Debug has the iCloud entitlement (`Rap/RapDebug.entitlements`) and a
+  development profile; the release has neither and `LinkController` won't start without it.
+  `Info.plist` has the local-network sentence.
+
+### Known limits
+
+- The link needs IPv6 at both ends, has no relay, and can't reach a sleeping Mac.
+- The list and the descriptor must each fit one 64 KiB frame: a very long list is cut, and a
+  descriptor too large drops its requests' details (they come as events).
+- Past 20,000 entries a device that was away gets a log that starts mid-stream.
+- Carried-over (greyed) items from a handoff arrive as ordinary ones; images as a count.
+- Not run yet: a device session. That's with the link's own agent and the test iPhone app.
+
+## Next
+
+The device session; then the release path (Developer ID profile with iCloud, its own
+container, the production schema), Rap for iPhone, and Mac to Mac.

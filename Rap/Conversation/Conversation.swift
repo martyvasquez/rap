@@ -99,6 +99,20 @@ final class Conversation: ObservableObject, Identifiable {
 
     let activity = TurnActivity()
 
+    /// What a device following this conversation over the link hears, as it
+    /// happens (Rap/Link/LinkSessionService.swift). Nil, as it is unless the
+    /// link is on and a device asked: nothing is done for it.
+    enum LinkNote {
+        /// What the agent reported, before it's applied.
+        case update(AgentUpdate)
+        /// A line Rap wrote into the transcript.
+        case line(ConversationItem.Kind, String)
+        /// A prompt posted (here or by a device); `id` is what the agent takes up.
+        case prompt(id: String, text: String, images: Int, queued: Bool)
+        case promptsWithdrawn([String])
+    }
+    var linkObserver: ((LinkNote) -> Void)?
+
     /// What the notifications dropdown hears about (Activity.swift): a turn
     /// finished or failed, or Claude asked something. Not for a turn you
     /// stopped, or the tab closing.
@@ -280,6 +294,7 @@ final class Conversation: ObservableObject, Identifiable {
         turnRunning = true
         waitingPrompts.insert(uuid)
         phase = .working
+        linkObserver?(.prompt(id: uuid, text: text, images: images.count, queued: item.queued))
         let encoded = images.compactMap(Self.png)
         if isReady {
             session?.send(text: sent, images: encoded, uuid: uuid)
@@ -332,6 +347,7 @@ final class Conversation: ObservableObject, Identifiable {
         for p in withdrawn {
             waitingPrompts.remove(p.uuid)
         }
+        linkObserver?(.promptsWithdrawn(withdrawn.map(\.uuid)))
         items.removeAll { item in withdrawn.contains { $0.item === item } }
         draft = (withdrawn.map(\.item.text) + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
         attachments = withdrawn.flatMap(\.item.images) + attachments
@@ -586,6 +602,7 @@ final class Conversation: ObservableObject, Identifiable {
     func handle(_ event: AgentEvent) {
         switch event {
         case .update(let u):
+            linkObserver?(.update(u))
             apply(u, live: true)
         case .permissionRequest(let r):
             requests.append(Request(permission: r))
@@ -626,6 +643,7 @@ final class Conversation: ObservableObject, Identifiable {
 
     internal func append(_ kind: ConversationItem.Kind, _ text: String) {
         items.append(ConversationItem(kind: kind, text: text))
+        linkObserver?(.line(kind, text))
     }
 
     /// A turn ended (its result, an interrupt nobody answered, an exit).

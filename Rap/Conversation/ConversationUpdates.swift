@@ -129,7 +129,8 @@ extension Conversation {
         case .progressLine(let key, let warning, let text):
             let kind: ConversationItem.Kind = warning ? .warning : .notice
             if let item = informational[key], item.kind == kind { item.text = text; return }
-            append(kind, text)
+            // (Not `append`: a device following along gets the update itself.)
+            items.append(ConversationItem(kind: kind, text: text))
             informational[key] = items.last
         }
     }

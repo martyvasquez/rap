@@ -25,6 +25,10 @@ packages:
   # follows a conversation by (docs/LINK.md). Foundation only; also for iOS.
   RapSessionContract:
     path: Packages/RapSessionContract
+  # The link between the owner's devices (docs/LINK.md): a private repository.
+  RapLink:
+    url: https://github.com/martyvasquez/rap-link
+    exactVersion: 0.1.0
 
 targets:
   Rap:
@@ -45,6 +49,14 @@ targets:
         embed: false
       - package: Sparkle
       - package: RapSessionContract
+      - package: RapLink
+        product: RapLinkCore
+      - package: RapLink
+        product: RapLinkDiscovery
+      - package: RapLink
+        product: RapLinkQUIC
+      - package: RapLink
+        product: RapLinkHost
     info:
       path: Rap/Info.plist
       properties:
@@ -54,6 +66,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSPrincipalClass: NSApplication
+        # Asked the first time Settings ▸ Devices is turned on (docs/LINK.md).
+        NSLocalNetworkUsageDescription: "Rap uses the local network so your own iPhone and Macs can connect to conversations on this Mac."
         NSHumanReadableCopyright: "Copyright © 2026 Marty Vasquez. All rights reserved."
         # Updates (Sparkle): the feed is the newest GitHub release's
         # appcast.xml, published by scripts/release.sh --publish. Checked
@@ -63,16 +77,14 @@ targets:
         SUEnableAutomaticChecks: true
         SUAutomaticallyUpdate: true
         SUScheduledCheckInterval: 3600
-    entitlements:
-      path: Rap/Rap.entitlements
-      properties:
-        # Not sandboxed: Rap runs your login shell and claude.
-        com.apple.security.app-sandbox: false
     settings:
       base:
         PRODUCT_NAME: Rap
         PRODUCT_MODULE_NAME: Rap
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap
+        # Not sandboxed: Rap runs your login shell and claude. (The files are
+        # kept by hand, one per configuration: see Debug below.)
+        CODE_SIGN_ENTITLEMENTS: Rap/Rap.entitlements
         APP_DISPLAY_NAME: Rap
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -81,6 +93,8 @@ targets:
         # Debug builds are a separate app, with their own projects and state.
         Debug:
           PRODUCT_NAME: Rap Debug
+          # iCloud (CloudKit), for the link (docs/LINK.md): Rap Debug only for now.
+          CODE_SIGN_ENTITLEMENTS: Rap/RapDebug.entitlements
           PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.debug
           APP_DISPLAY_NAME: Rap Debug
 
@@ -101,10 +115,22 @@ targets:
       - path: Rap/Projects/Worktrees.swift
       - path: Rap/Activity/NotificationList.swift
       - path: Rap/Terminal/ProgramStatus.swift
+      # (Not the part that runs the host in the app: LinkController, LinkSettings.)
       - path: Rap/Link
+        excludes:
+          - "LinkController.swift"
+          - "LinkSettings.swift"
       - path: Rap/ConversationView/ToolInfo.swift
     dependencies:
       - package: RapSessionContract
+      - package: RapLink
+        product: RapLinkCore
+      - package: RapLink
+        product: RapLinkDiscovery
+      - package: RapLink
+        product: RapLinkQUIC
+      - package: RapLink
+        product: RapLinkHost
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.tests

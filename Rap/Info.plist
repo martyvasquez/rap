@@ -24,6 +24,8 @@
 	<string>public.app-category.developer-tools</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Marty Vasquez. All rights reserved.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Rap uses the local network so your own iPhone and Macs can connect to conversations on this Mac.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUAutomaticallyUpdate</key>
