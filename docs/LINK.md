@@ -85,6 +85,25 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
 - Carried-over (greyed) items from a handoff arrive as ordinary ones; images as a count.
 - Not run yet: a device session. That's with the link's own agent and the test iPhone app.
 
+## For whoever writes a client
+
+The package is `Packages/RapSessionContract` in this repository (a local path for now; the
+branch isn't on `main`). With a connection from `RapLinkClient`:
+
+1. The host lists `rap-session/1` among its contracts at sign-in.
+2. `call(WireRequest.list.data())` answers `WireReply.conversations(launch:list:)`. Each
+   summary's `id` is the session id to attach to. Ask again on the link's `sessionsChanged`.
+3. Attach. The answer's descriptor is a `WireDescriptor`: state, the requests waiting now,
+   and the models and modes `setModel` / `setMode` accept.
+4. Every event's payload goes through one `WireEventAssembler` per session, in order;
+   `take` returns a `WireEvent` or nil (a part of a large one). Build the transcript from
+   those alone: updates as Rap's reducer would (`Conversation.apply`), a `prompt` as a user
+   line, and no line of your own. The first attach replays the transcript as it stood.
+5. If `launch` differs from the one you remembered, or the attach says `truncated`, throw
+   away what you built and attach from the start (`afterSeq: nil`).
+6. To answer a `permissionRequested`: `respond(session:request:choice:)` with one of its
+   `choices`' ids. No choices: say it has to be answered on the Mac.
+
 ## Next
 
 The device session; then the release path (Developer ID profile with iCloud, its own
