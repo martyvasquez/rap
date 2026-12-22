@@ -35,9 +35,18 @@ No behaviour changes: nothing in the app calls this yet.
 - **So the host sends every line.** A client adds none of its own: "Interrupted", a turn's
   error, a failed start are sent as `notice` / `warning` / `error` updates.
 - **Claude Code's requests carry no choices** (Codex's and ACP's always do). A device can only
-  pick from a list, so Rap offers one built from each card: Allow once or Deny; a plan's ways
-  to start; one question's options. "Always allow" is left out, and several questions (or
-  several answers) have no choices: the device says to answer on the Mac.
+  pick from a list, so Rap offers one built from each card: Allow once, the card's "Always
+  allow" when Claude Code suggests a rule, or Deny; a plan's ways to start; one question's
+  options. Several questions (or several answers) have no choices: the device says to answer
+  on the Mac.
+- **A device gets the agent's own choices, the "don't ask again" ones included**, whichever
+  agent it is, left out only when the agent doesn't offer them (Marty's decision,
+  2026-12-22; before, Claude Code's "Always allow" was left out while Grok's and Codex's
+  crossed as they were). Claude Code's is worded as the card words it, with what and where
+  on the one line: "Always allow git push in rap", "… this session", "… everywhere", or
+  "Allow all edits this session" (`Rap/Agent/AlwaysAllow.swift`, used by the card too). It
+  answers as the card does, by allowing with the rules Claude Code suggested. The card's
+  "Deny and tell Claude what to do instead" takes typed text and isn't offered.
 - **JSON as JSON**, not bytes inside bytes: smaller, and readable in a log.
 - **Large events.** The link refuses a frame over 64 KiB and an event rides in one as base64,
   so about 47 KB is the most one event can be. A Write's input is a whole file. An event over
@@ -54,7 +63,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.2.0, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.2.1, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -77,9 +86,17 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   `LinkSessionService` is the link's `AttentionSource`. Every waiting request a device can
   answer is its own notification, named by the request's id, and an answer goes to the
   request it names (rap-link 0.2.0; before, only a conversation's first). An answer that
-  names none, from a device on an older link, goes to the first. Choices are labels, as in
-  the app: "Always allow" is left out, and a request with no choices (several questions)
-  isn't offered. A device connected to this Mac at that moment isn't notified, since it
+  names none, from a device on an older link, goes to the first. Choices are labels, the
+  same ones as in the app, and a request with no choices (several questions) isn't offered.
+  A notification's quick Approve and Deny send the choices Rap names for them (rap-link
+  0.2.1; before, the first and second in the list, which for Grok were "don't ask again" and
+  an approval), by what a choice means (`RemoteAnswer.quick`):
+  Approve is the one choice that allows this once, and never one that allows from now on;
+  Deny is the one that refuses this once, else the one that refuses and stops the turn.
+  Where that isn't one choice the button answers nothing and the device says to open the
+  app: a plan has no quick Approve (three ways to start), a question has neither. An
+  attention carries a request's first four choices; a quick answer past those isn't sent.
+  A device connected to this Mac at that moment isn't notified, since it
   shows the request itself (0.1.3); if every device is connected the attention is held and
   sent once one has gone. So after leaving the app on the phone with a request waiting, the
   notification comes about 3 s after the app leaves the screen with a client on rap-link

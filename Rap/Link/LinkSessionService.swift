@@ -9,6 +9,8 @@ import RapSessionContract
 struct HostedConversation {
     let conversation: Conversation
     let project: String
+    /// The project as a request's card names it ("rap"): `project` for a worktree is "claudia › server".
+    var projectName: String?
 }
 
 /// Rap's conversations as the link sees them (docs/LINK.md): the list, a numbered log of
@@ -132,7 +134,17 @@ final class LinkSessionService: SessionService, AttentionSource {
     }
 
     private func wire(_ r: Conversation.Request, in c: Conversation) -> WirePermission {
-        r.permission.wire(cwd: c.cwd, autoModeOffered: c.autoModeAvailable)
+        r.permission.wire(cwd: c.cwd, autoModeOffered: c.autoModeAvailable, projectName: projectName(c))
+    }
+
+    /// What a device may answer to a request, worded as its card on the Mac is.
+    private func answers(to r: Conversation.Request, in c: Conversation) -> [RemoteAnswer] {
+        RemoteAnswer.answers(to: r.permission, autoModeOffered: c.autoModeAvailable, projectName: projectName(c))
+    }
+
+    private func projectName(_ c: Conversation) -> String {
+        let h = hosted().first { $0.conversation === c }
+        return h?.projectName ?? h?.project ?? (c.cwd as NSString).lastPathComponent
     }
 
     // MARK: SessionService
@@ -203,7 +215,7 @@ final class LinkSessionService: SessionService, AttentionSource {
             guard let waiting = c.requests.first(where: { $0.id == request }) else {
                 throw ProtocolError(.notFound, "that request is no longer waiting")
             }
-            let answers = RemoteAnswer.answers(to: waiting.permission, autoModeOffered: c.autoModeAvailable)
+            let answers = answers(to: waiting, in: c)
             guard let answer = answers.first(where: { $0.choice.id == choice }) else {
                 throw ProtocolError(.invalid, "not one of its choices")
             }
@@ -370,12 +382,13 @@ final class LinkSessionService: SessionService, AttentionSource {
 
     // MARK: AttentionSource
 
-    private typealias Answerable = (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)])
+    private typealias Answerable = (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)],
+                                    approve: String?, deny: String?)
 
     /// A conversation's requests a device can answer, in order, each with the labels it's offered by.
     private func answerable(_ c: Conversation) -> [Answerable] {
         c.requests.compactMap { r in
-            let answers = RemoteAnswer.answers(to: r.permission, autoModeOffered: c.autoModeAvailable)
+            let answers = answers(to: r, in: c)
             guard !answers.isEmpty else { return nil }
             // Told apart by label: two alike get a number.
             var seen: [String: Int] = [:]
@@ -384,7 +397,11 @@ final class LinkSessionService: SessionService, AttentionSource {
                 let n = seen[a.choice.label]!
                 return (n == 1 ? a.choice.label : "\(a.choice.label) (\(n))", a)
             }
-            return (r, labelled)
+            // What a notification's quick Approve and Deny send, by what the choice means
+            // (RemoteAnswer.quick). An attention carries its first four choices, and the link
+            // ignores a quick answer that isn't among them: that button then answers nothing.
+            let quick = RemoteAnswer.quick(answers, to: r.permission)
+            return (r, labelled, quick.approve.map { labelled[$0].label }, quick.deny.map { labelled[$0].label })
         }
     }
 
@@ -398,7 +415,8 @@ final class LinkSessionService: SessionService, AttentionSource {
                 let what = [p.title, p.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
                 return AttentionHost.Blocked(sessionID: SessionID(unchecked: SessionContract.sessionID(for: c.id)), request: a.request.id,
                                              title: c.displayTitle, program: c.provider.agentName,
-                                             message: what.isEmpty ? "Needs your decision" : what, choices: a.answers.map(\.label))
+                                             message: what.isEmpty ? "Needs your decision" : what, choices: a.answers.map(\.label),
+                                             approve: a.approve, deny: a.deny)
             }
         }
     }

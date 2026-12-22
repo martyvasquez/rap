@@ -574,6 +574,37 @@ import Testing
         #expect(await service.blocked().isEmpty)
     }
 
+    @Test func anAttentionNamesItsQuickAnswersAndADeviceMayAlwaysAllowAsTheCardDoes() async throws {
+        let log = try await service.eventLog(for: sessionID)
+        conversation.post("push it")
+        await settle()
+        let rule: JSONObject = ["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "git push:*"]], "destination": "localSettings"]
+        transport.feed(["type": "control_request", "request_id": "r1", "request": [
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": ["command": "git push"], "tool_use_id": "t1", "permission_suggestions": [rule]]])
+        permission("r2", "ExitPlanMode", ["plan": "1. Do it"])
+        let q: JSONObject = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
+        permission("r3", "AskUserQuestion", ["questions": [q]])
+        await settle()
+
+        let blocked = await service.blocked()
+        #expect(blocked.map(\.request) == ["r1", "r2", "r3"])
+        // The project as the card names it (here the hosted project's own name).
+        #expect(blocked[0].choices == ["Allow once", "Always allow git push in project", "Deny"])
+        #expect(blocked[0].approve == "Allow once" && blocked[0].deny == "Deny")
+        #expect(blocked[1].approve == nil && blocked[1].deny == "No, keep planning")
+        #expect(blocked[2].approve == nil && blocked[2].deny == nil && blocked[2].choices == ["A", "B", "Skip"])
+
+        // In the app the device is offered the same three, and "always" allows with Claude Code's rule.
+        let asked = try events(log).compactMap { if case .permissionRequested(let p) = $0.kind { p } else { nil } }.first { $0.id == "r1" }
+        #expect(asked?.choices.map(\.id) == ["allow", "always", "deny"] && asked?.choices[1].kind == .allowAlways)
+        #expect(asked?.choices[1].label == "Always allow git push in project")
+        #expect(try await ask(.respond(session: session, request: "r1", choice: "always")) == .ok)
+        let answered = transport.responses.last { $0["request_id"] as? String == "r1" }?["response"] as? JSONObject
+        #expect(answered?["behavior"] as? String == "allow")
+        #expect((answered?["updatedPermissions"] as? NSArray)?.isEqual([rule]) == true)
+        #expect(conversation.requests.map(\.id) == ["r2", "r3"])
+    }
+
     @Test func aRequestOnlyTheMacCanAnswerIsNotOfferedForAttention() async throws {
         conversation.post("ask me")
         await settle()

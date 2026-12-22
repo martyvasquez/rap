@@ -79,7 +79,9 @@ final class LinkController: ObservableObject {
                 let store = ProjectStore.shared
                 return store.projects.flatMap { project in
                     project.tabs.flatMap(\.panes).compactMap { pane in
-                        pane.conversation.map { HostedConversation(conversation: $0, project: store.displayName(project)) }
+                        pane.conversation.map {
+                            HostedConversation(conversation: $0, project: store.displayName(project), projectName: project.name)
+                        }
                     }
                 }
             })

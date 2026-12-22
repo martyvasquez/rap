@@ -186,7 +186,7 @@ import Testing
     @Test func aProvidersOwnChoicesAreOfferedAsTheyAre() {
         let offered = CodexProvider.choices(nil, forCommand: true).choices
         let p = PermissionRequest(id: "7", kind: .execute, title: "Run this command?", summary: "touch a.txt", reason: "writes", choices: offered)
-        let answers = RemoteAnswer.answers(to: p, autoModeOffered: false)
+        let answers = RemoteAnswer.answers(to: p, autoModeOffered: false, projectName: "rap")
         #expect(answers.map(\.choice.id) == offered.map(\.id))
         #expect(answers.map(\.choice.label) == offered.map(\.label))
         #expect(answers.map(\.choice.kind) == [.allowOnce, .allowAlways, .rejectOnce, .rejectAndStop])
@@ -194,38 +194,108 @@ import Testing
             guard case .choice(let id) = a.decision else { Issue.record("not a choice"); continue }
             #expect(id == c.id && a.mode == nil)
         }
-        let w = p.wire(cwd: "/tmp", autoModeOffered: false)
+        let w = p.wire(cwd: "/tmp", autoModeOffered: false, projectName: "rap")
         #expect(w.title == "Run this command?" && w.summary == "touch a.txt" && w.reason == "writes" && w.kind == .execute)
         #expect(w.toolName.isEmpty && w.input == nil && w.choices.count == 4)
     }
 
-    @Test func aClaudeCodePermissionIsAllowOnceOrDenyAndNeverAlways() {
-        let p = claude("Bash", ["command": "git push origin main"],
-                       suggestions: [["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "git push:*"]], "destination": "userSettings"]])
-        let answers = RemoteAnswer.answers(to: p, autoModeOffered: true)
-        #expect(answers.map(\.choice.id) == ["allow", "deny"])
-        #expect(answers.map(\.choice.kind) == [.allowOnce, .rejectAndStop])
+    @Test func aClaudeCodePermissionIsAllowOnceItsCardsAlwaysAllowOrDeny() {
+        let rule: JSONObject = ["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "git push:*"]], "destination": "userSettings"]
+        let p = claude("Bash", ["command": "git push origin main"], suggestions: [rule])
+        let answers = RemoteAnswer.answers(to: p, autoModeOffered: true, projectName: "rap")
+        #expect(answers.map(\.choice.id) == ["allow", "always", "deny"])
+        #expect(answers.map(\.choice.kind) == [.allowOnce, .allowAlways, .rejectAndStop])
         guard case .allow(let input, let rules) = answers[0].decision else { Issue.record("not allow"); return }
         #expect(input == nil && rules == nil)
-        guard case .deny(_, let interrupt) = answers[1].decision else { Issue.record("not deny"); return }
+        // "Always allow" does what the card's does: allows, with the rules Claude Code suggested.
+        guard case .allow(let alwaysInput, let alwaysRules) = answers[1].decision else { Issue.record("not allow"); return }
+        #expect(alwaysInput == nil && (alwaysRules as NSArray?)?.isEqual([rule]) == true && answers[1].mode == nil)
+        guard case .deny(_, let interrupt) = answers[2].decision else { Issue.record("not deny"); return }
         #expect(interrupt)
-        let w = p.wire(cwd: "/tmp", autoModeOffered: true)
+        let w = p.wire(cwd: "/tmp", autoModeOffered: true, projectName: "rap")
         #expect(w.toolName == "Bash" && w.summary == "git push origin main" && w.reason == "not allowed yet")
         #expect(w.input?["command"]?.string == "git push origin main")
-        #expect(w.choices.map(\.label) == ["Allow once", "Deny"])
+        // Worded as the card words it, with what and where on the one line.
+        #expect(w.choices.map(\.label) == ["Allow once", "Always allow git push everywhere", "Deny"])
     }
+
+    @Test func alwaysAllowSaysWhatAndWhereAsTheCardDoesAndIsLeftOutWhenClaudeCodeSuggestsNone() {
+        func label(_ suggestions: [JSONObject]) -> [String] {
+            RemoteAnswer.answers(to: claude("Bash", ["command": "ls"], suggestions: suggestions), autoModeOffered: false, projectName: "rap")
+                .filter { $0.choice.kind == .allowAlways }.map(\.choice.label)
+        }
+        let rules: [JSONObject] = [["toolName": "Bash", "ruleContent": "npm test:*"]]
+        #expect(label([]) == [])
+        #expect(label([["type": "addRules", "rules": rules, "destination": "session"]]) == ["Always allow npm test this session"])
+        #expect(label([["type": "addRules", "rules": rules, "destination": "localSettings"]]) == ["Always allow npm test in rap"])
+        #expect(label([["type": "addRules", "rules": [["toolName": "WebSearch"]], "destination": "projectSettings"]]) == ["Always allow WebSearch in rap"])
+        #expect(label([["type": "addDirectories", "directories": ["/tmp/elsewhere"], "destination": "session"]])
+                == ["Always allow /tmp/elsewhere this session"])
+        #expect(label([["type": "setMode", "mode": "acceptEdits", "destination": "session"]]) == ["Allow all edits this session"])
+        // The card and the device are worded from the one place.
+        let p = claude("Bash", ["command": "ls"], suggestions: [["type": "addRules", "rules": rules, "destination": "localSettings"]])
+        let card = p.alwaysAllow(projectName: "rap")
+        #expect(card?.title == "Always allow" && card?.code == "npm test in rap" && card?.detail == "You won’t be asked again in this project.")
+    }
+
+    // MARK: A notification's quick Approve and Deny
+
+    private func quick(_ p: PermissionRequest, auto: Bool = false) -> [String?] {
+        let answers = RemoteAnswer.answers(to: p, autoModeOffered: auto, projectName: "rap")
+        let q = RemoteAnswer.quick(answers, to: p)
+        return [q.approve.map { answers[$0].choice.label }, q.deny.map { answers[$0].choice.label }]
+    }
+
+    @Test func quickApproveAllowsOnceAndQuickDenyRefusesByWhatAChoiceMeansNotItsPlace() {
+        // Claude Code, with a rule suggested: never the "always".
+        let rule: JSONObject = ["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "git push:*"]], "destination": "session"]
+        #expect(quick(claude("Bash", ["command": "git push"], suggestions: [rule])) == ["Allow once", "Deny"])
+        #expect(quick(claude("Bash", ["command": "git push"])) == ["Allow once", "Deny"])
+        // Grok lists "don't ask again" first and an approval second.
+        let grok = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "rm -rf build", choices: [
+            PermissionChoice(id: "a", label: "Yes, and don't ask again for bash commands", kind: .allowAlways),
+            PermissionChoice(id: "b", label: "Yes, proceed", kind: .allowOnce),
+            PermissionChoice(id: "c", label: "No, and tell Grok what to do differently", kind: .rejectOnce),
+        ])
+        #expect(quick(grok) == ["Yes, proceed", "No, and tell Grok what to do differently"])
+        // Codex: refusing once is preferred to refusing and stopping.
+        let codex = PermissionRequest(id: "7", kind: .execute, title: "Run this command?", summary: "touch a.txt",
+                                      choices: CodexProvider.choices(nil, forCommand: true).choices)
+        let offered = CodexProvider.choices(nil, forCommand: true).choices
+        #expect(quick(codex) == [offered.first { $0.kind == .allowOnce }?.label, offered.first { $0.kind == .rejectOnce }?.label])
+    }
+
+    @Test func aButtonThatCouldMeanSeveralThingsAnswersNothing() {
+        // Only "always" and a refusal: no quick Approve.
+        let onlyAlways = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
+            PermissionChoice(id: "a", label: "Yes, always", kind: .allowAlways), PermissionChoice(id: "c", label: "No", kind: .rejectAndStop)])
+        #expect(quick(onlyAlways) == [nil, "No"])
+        // Two that allow once, two that refuse and stop: neither.
+        let several = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
+            PermissionChoice(id: "a", label: "Yes", kind: .allowOnce), PermissionChoice(id: "b", label: "Yes, in a sandbox", kind: .allowOnce),
+            PermissionChoice(id: "c", label: "No", kind: .rejectAndStop), PermissionChoice(id: "d", label: "No, and stop", kind: .rejectAndStop)])
+        #expect(quick(several) == [nil, nil])
+        // A plan has several ways to start: no quick Approve; Deny keeps planning.
+        #expect(quick(claude("ExitPlanMode", ["plan": "1. Do it"]), auto: true) == [nil, "No, keep planning"])
+        // A question: neither (an option isn't an approval, and "Skip" refuses nothing).
+        let q: JSONObject = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
+        #expect(quick(claude("AskUserQuestion", ["questions": [q]])) == [nil, nil])
+        // Even a question with one option.
+        #expect(quick(claude("AskUserQuestion", ["questions": [["question": "Sure?", "options": [["label": "Yes"]]]]])) == [nil, nil])
+    }
+
 
     @Test func aFilesPathInTheSummaryIsRelativeToTheProject() {
         let w = claude("Edit", ["file_path": "/tmp/project/Sources/a.swift", "old_string": "a", "new_string": "b"])
-            .wire(cwd: "/tmp/project", autoModeOffered: false)
+            .wire(cwd: "/tmp/project", autoModeOffered: false, projectName: "rap")
         #expect(w.summary == "Sources/a.swift")
     }
 
     @Test func aPlanOffersTheCardsWaysToStartAndSetsTheirMode() {
         let p = claude("ExitPlanMode", ["plan": "1. Do it"])
-        let without = RemoteAnswer.answers(to: p, autoModeOffered: false)
+        let without = RemoteAnswer.answers(to: p, autoModeOffered: false, projectName: "rap")
         #expect(without.map(\.choice.id) == ["plan-acceptEdits", "plan-default", "keep-planning"])
-        let with = RemoteAnswer.answers(to: p, autoModeOffered: true)
+        let with = RemoteAnswer.answers(to: p, autoModeOffered: true, projectName: "rap")
         #expect(with.map(\.choice.id) == ["plan-acceptEdits", "plan-auto", "plan-default", "keep-planning"])
         #expect(with.map(\.mode) == ["acceptEdits", "auto", "default", nil])
         guard case .allow(_, let rules) = with[1].decision else { Issue.record("not allow"); return }
@@ -236,7 +306,7 @@ import Testing
     @Test func oneQuestionWithOneAnswerOffersItsOptions() {
         let question: JSONObject = ["question": "Which colour?", "options": [["label": "Blue", "description": "calm"], ["label": "Red"]]]
         let p = claude("AskUserQuestion", ["questions": [question]])
-        let answers = RemoteAnswer.answers(to: p, autoModeOffered: false)
+        let answers = RemoteAnswer.answers(to: p, autoModeOffered: false, projectName: "rap")
         #expect(answers.map(\.choice.label) == ["Blue", "Red", "Skip"])
         guard case .allow(let input, _) = answers[1].decision else { Issue.record("not allow"); return }
         #expect((input?["answers"] as? [String: String]) == ["Which colour?": "Red"])
@@ -248,10 +318,10 @@ import Testing
         let q: JSONObject = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
         var multi = q
         multi["multiSelect"] = true
-        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [q, q]]), autoModeOffered: false).isEmpty)
-        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [multi]]), autoModeOffered: false).isEmpty)
-        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [["question": "Why?"]]]), autoModeOffered: false).isEmpty)
+        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [q, q]]), autoModeOffered: false, projectName: "rap").isEmpty)
+        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [multi]]), autoModeOffered: false, projectName: "rap").isEmpty)
+        #expect(RemoteAnswer.answers(to: claude("AskUserQuestion", ["questions": [["question": "Why?"]]]), autoModeOffered: false, projectName: "rap").isEmpty)
         // Told so: no choices.
-        #expect(claude("AskUserQuestion", ["questions": [q, q]]).wire(cwd: "/tmp", autoModeOffered: false).choices.isEmpty)
+        #expect(claude("AskUserQuestion", ["questions": [q, q]]).wire(cwd: "/tmp", autoModeOffered: false, projectName: "rap").choices.isEmpty)
     }
 }
