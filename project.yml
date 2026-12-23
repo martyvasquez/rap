@@ -29,7 +29,7 @@ packages:
   # The link between the owner's devices (docs/LINK.md): a private repository.
   RapLink:
     url: https://github.com/martyvasquez/rap-link
-    exactVersion: 0.3.2
+    exactVersion: 0.3.3
 
 targets:
   Rap:

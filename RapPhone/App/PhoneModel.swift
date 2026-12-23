@@ -22,6 +22,9 @@ import UserNotifications
     init(host: LinkedHost) {
         id = host.id
         self.host = host
+#if DEBUG
+        sessions.trace = { PhoneLog.note("\(host.id.suffix(6)) \($0)") }
+#endif
         // Every update from the Mac, after the link has applied it.
         host.onUpdate = { [weak self, weak host] update in self?.sessions.take(update, from: host?.connection) }
         // Already signed in before anyone listened: ask now.
@@ -203,6 +206,9 @@ import UserNotifications
     }
 
     func cameToFront() {
+#if DEBUG
+        PhoneLog.note("front")
+#endif
         load()
         link?.didEnterForeground()
         Task {
@@ -210,7 +216,12 @@ import UserNotifications
             await clearAnswered()
         }
     }
-    func wentAway() { link?.didEnterBackground() }
+    func wentAway() {
+#if DEBUG
+        PhoneLog.note("away")
+#endif
+        link?.didEnterBackground()
+    }
 
     /// Pulled down: read iCloud again and check every connection now.
     func refresh() async { await link?.checkAll() }
@@ -252,10 +263,15 @@ import UserNotifications
         info.alertLocalizationArgs = ["hostName"]
         info.soundName = "default"
         info.category = AttentionNotice.category
+        // The conversation's id comes in the push, so a tap knows where to go by itself.
+        info.desiredKeys = [CloudKitRegistryStore.attentionSessionKey]
         sub.notificationInfo = info
         do {
-            let (saved, _) = try await store.database.modifySubscriptions(saving: [sub], deleting: [])
+            // The ids before this one go with it: two would notify twice. One that isn't
+            // there fails for itself alone, which is fine.
+            let (saved, _) = try await store.database.modifySubscriptions(saving: [sub], deleting: AttentionNotice.retired)
             if case .failure(let error)? = saved[sub.subscriptionID] { throw error }
+            AttentionNotice.retired.forEach { UserDefaults.standard.removeObject(forKey: "attention.subscribed." + $0) }
             UserDefaults.standard.set(true, forKey: AttentionNotice.subscribedKey)
             notifications.subscribed = true
             notifications.problem = nil
@@ -281,19 +297,27 @@ import UserNotifications
     /// A notification's Approve or Deny: the choice the Mac named for it, sent through iCloud.
     /// When there's none to send (the Mac named none, or the request is gone), says so, and a
     /// tap on that leads to the conversation.
-    func answer(record: String, approve: Bool) async {
+    func answer(record: String, session: String? = nil, approve: Bool) async {
         guard let link else { return }
         if await link.answerFromNotification(recordName: record, quick: approve ? .approve : .deny) { return }
         let content = UNMutableNotificationContent()
         content.title = "Not answered"
         content.body = link.attentionError ?? "This one has to be answered in Rap."
         content.userInfo = [AttentionNotice.recordKey: record]
+        if let session { content.userInfo[AttentionNotice.sessionKey] = session }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "unanswered." + record, content: content, trigger: nil))
     }
 
     /// A notification was tapped: show its conversation, or its Mac's list when the request
     /// no longer waits.
-    func open(record: String) async {
+    func open(record: String, session: String? = nil) async {
+#if DEBUG
+        PhoneLog.note("tapped \(record.suffix(8)) session \(session ?? "not in the push")")
+#endif
+        if let target = AttentionNotice.target(record: record, session: session) {
+            opening = target
+            return
+        }
         let waiting = await waiting()
         opening = AttentionNotice.target(record: record, waiting: waiting, seen: seen)
     }

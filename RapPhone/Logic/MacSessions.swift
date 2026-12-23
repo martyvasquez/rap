@@ -53,6 +53,9 @@ extension HostConnection: MacLink {}
     /// the list, or a notification's tap) shows it at once and asks only for what was missed.
     @ObservationIgnored private var kept: [PhoneConversation] = []
     @ObservationIgnored var keeps = 3
+    /// What happened and when, for whoever keeps a log (the app, in Debug builds). Ids, states
+    /// and counts: never what a conversation says.
+    @ObservationIgnored var trace: ((String) -> Void)?
 
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var askAgain = false
@@ -74,12 +77,14 @@ extension HostConnection: MacLink {}
         if let link { self.link = link }
         switch update {
         case .state(let s):
+            trace?("state \(s)")
             connected = s == .connected
         case .sessionsChanged:
             connected = true
             if let link { refresh(link) }
             followed.values.forEach { $0.connected() }
         case .attached(let r):
+            trace?("attached \(r.sessionID.rawValue) from #\(r.replayFrom)\(r.truncated ? " truncated" : "")\(followed[r.sessionID.rawValue] == nil ? " (not open)" : "")")
             if let c = followed[r.sessionID.rawValue] {
                 c.took(r)
             } else if let link {
@@ -90,6 +95,7 @@ extension HostConnection: MacLink {}
         case .event(let e):
             followed[e.sessionID.rawValue]?.took(e)
         case .gap(let id, _, _):
+            trace?("gap \(id.rawValue)")
             followed[id.rawValue]?.gap()
         default:
             break
@@ -104,11 +110,13 @@ extension HostConnection: MacLink {}
         if let i = kept.firstIndex(where: { $0.id == id }) {
             let c = kept.remove(at: i)
             followed[id] = c
+            trace?("open \(id) again, \(c.transcript.items.count) items held")
             c.resume()
             return c
         }
         let c = PhoneConversation(id: id, summary: conversations.first { $0.id == id }, mac: self)
         followed[id] = c
+        trace?("open \(id) from the start")
         c.startOver()
         return c
     }
@@ -117,6 +125,7 @@ extension HostConnection: MacLink {}
     /// (the last few left), unless the Mac closed it.
     func close(_ id: String) {
         guard let c = followed.removeValue(forKey: id) else { return }
+        trace?("close \(id)")
         if c.following == .following {
             kept.append(c)
             if kept.count > keeps { kept.removeFirst(kept.count - keeps) }
@@ -139,6 +148,7 @@ extension HostConnection: MacLink {}
                     let reply = try WireReply(data: try await link.call(try WireRequest.list.data(), timeout: nil))
                     guard case .conversations(let launch, let list) = reply else { throw Unreadable() }
                     self.launch = launch
+                    trace?("listed \(list.count)")
                     if conversations != list { conversations = list }
                     listed = true
                     // One the Mac no longer lists was closed there.

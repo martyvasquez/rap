@@ -14,7 +14,12 @@ nonisolated enum AttentionNotice {
     /// Rap's own subscription in the owner's iCloud database. Subscriptions belong to the
     /// account's database and not to an app: another app's id here would overwrite that app's
     /// subscription (the link's test app uses `maclink-attention-v2`).
-    static let subscription = "rap-attention-v1"
+    ///
+    /// v2 (2026-12-23) asks for the record's conversation id in the push (rap-link 0.3.3
+    /// writes it in the open). A saved subscription doesn't pick up new keys, so the id
+    /// changed, and the ones before it are deleted when it's saved.
+    static let subscription = "rap-attention-v2"
+    static let retired = ["rap-attention-v1"]
     /// Remembered per subscription id, so a new id is saved even where an old one was.
     static var subscribedKey: String { "attention.subscribed." + subscription }
     static let category = "RAP_ATTENTION"
@@ -22,6 +27,7 @@ nonisolated enum AttentionNotice {
     static let deny = "quick.deny"
     /// In a notification the app posts itself: the record the first one was about.
     static let recordKey = "rap.record"
+    static let sessionKey = "rap.session"
     /// The alert's words, in Localizable.strings: iCloud fills in the Mac's name.
     static let alertKey = "%@ needs you"
 
@@ -43,7 +49,16 @@ nonisolated enum AttentionNotice {
         return String(mac)
     }
 
-    /// Where a tap on the notification for `record` goes: the conversation when the request
+    /// Where a tap on the notification for `record` goes, known from the notification alone
+    /// when the push says which conversation (`session`, from a Mac on rap-link 0.3.3): no
+    /// look in iCloud, and right even after the request was answered. Nil when the push
+    /// doesn't say, or the record's name isn't one of the link's.
+    static func target(record: String, session: String?) -> AttentionTarget? {
+        guard let session, session.hasPrefix("ses_"), let mac = mac(ofRecord: record) else { return nil }
+        return AttentionTarget(mac: mac, session: session)
+    }
+
+    /// The same when the push doesn't say (an older Mac): the conversation when the request
     /// still waits, or when this phone saw it waiting earlier (`seen`: record → conversation);
     /// the Mac's list when all that's known is the Mac; nowhere in particular when the
     /// record's name isn't one of the link's.

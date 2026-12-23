@@ -26,6 +26,14 @@ import Testing
         #expect(AttentionNotice.target(record: "something else", waiting: []) == nil)
     }
 
+    @Test func aPushThatSaysItsConversationNeedsNothingElse() {
+        #expect(AttentionNotice.target(record: record, session: "ses_one") == AttentionTarget(mac: mac, session: "ses_one"))
+        // An older Mac's push doesn't say; something that isn't a session id isn't followed.
+        #expect(AttentionNotice.target(record: record, session: nil) == nil)
+        #expect(AttentionNotice.target(record: record, session: "elsewhere") == nil)
+        #expect(AttentionNotice.target(record: "cmd_1", session: "ses_one") == nil)
+    }
+
     @Test func aTapLeadsToTheConversationOfARequestSeenEarlier() {
         // Answered since: the record is gone, but this phone saw it waiting.
         #expect(AttentionNotice.target(record: record, waiting: [], seen: [record: "ses_one"]) == AttentionTarget(mac: mac, session: "ses_one"))
@@ -56,5 +64,7 @@ import Testing
         // The link's test app's id: saving under it would replace that app's subscription.
         #expect(AttentionNotice.subscription != "maclink-attention-v2")
         #expect(AttentionNotice.subscribedKey.hasSuffix(AttentionNotice.subscription))
+        // The one before it is deleted when this one is saved, or there would be two.
+        #expect(AttentionNotice.retired == ["rap-attention-v1"] && !AttentionNotice.retired.contains(AttentionNotice.subscription))
     }
 }

@@ -1,4 +1,5 @@
 import CloudKit
+import RapLinkDiscovery
 import UIKit
 import UserNotifications
 
@@ -53,17 +54,20 @@ final class PhoneNotifications: NSObject, UIApplicationDelegate, UNUserNotificat
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         // Plain values out here: the notification's objects can't cross to the main actor.
         let info = response.notification.request.content.userInfo
-        let record = (info[AttentionNotice.recordKey] as? String)
-            ?? (CKNotification(fromRemoteNotificationDictionary: info) as? CKQueryNotification)?.recordID?.recordName
+        let pushed = CKNotification(fromRemoteNotificationDictionary: info) as? CKQueryNotification
+        let record = (info[AttentionNotice.recordKey] as? String) ?? pushed?.recordID?.recordName
+        // Which conversation, when the Mac's record says it in the open (rap-link 0.3.3).
+        let session = (info[AttentionNotice.sessionKey] as? String)
+            ?? pushed?.recordFields?[CloudKitRegistryStore.attentionSessionKey] as? String
         let action = response.actionIdentifier
         nonisolated(unsafe) let done = completionHandler
         Task { @MainActor in
             defer { done() }
             guard let record else { return }
             switch action {
-            case AttentionNotice.approve: await PhoneModel.shared.answer(record: record, approve: true)
-            case AttentionNotice.deny: await PhoneModel.shared.answer(record: record, approve: false)
-            case UNNotificationDefaultActionIdentifier: await PhoneModel.shared.open(record: record)
+            case AttentionNotice.approve: await PhoneModel.shared.answer(record: record, session: session, approve: true)
+            case AttentionNotice.deny: await PhoneModel.shared.answer(record: record, session: session, approve: false)
+            case UNNotificationDefaultActionIdentifier: await PhoneModel.shared.open(record: record, session: session)
             default: break
             }
         }

@@ -270,7 +270,7 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 
 **Step A, 2026-12-22: written and built, not yet on a phone.**
 
-- **The pin** is rap-link 0.3.2 for both apps. Nothing in the Mac's code changed for it.
+- **The pin** was rap-link 0.3.2 for both apps (0.3.3 since 2026-12-23). Nothing in the Mac's code changed for it.
 - **The target** `RapPhone` (sources in `RapPhone/`, scheme `RapPhone`) builds for the
   simulator and, unsigned, for a device, in Debug and Release. It links `RapLinkHost` too,
   only for the sample Mac in Debug builds.
@@ -483,6 +483,22 @@ queuing a prompt while a turn runs. Its nine findings, and what was done about e
 9. **"Grok 4.7" where the Mac said "Default · High".** The Mac now sends its menu's own
    words (`WireState.modelLabel`, optional, no new version) and the phone shows them, the
    effort included.
+
+**After the re-check, 2026-12-23: rap-link 0.3.3.** The link's agent ran the nine findings
+again on the phone at `f13cf9a`: all fixed. Then, for 0.3.3:
+
+- **The pin** is 0.3.3 for both apps. In it: no gap for an attach from 0, a launch in the
+  background connects as away (a lock-screen answer no longer held the next notification),
+  and the attention record says its conversation in the open.
+- **The subscription is `rap-attention-v2`**: it asks for that conversation id in the push
+  (`desiredKeys`), and `rap-attention-v1` is deleted as it's saved. A tap then knows its
+  conversation from the notification alone, even for a request the app never saw
+  (finding 7, the rest of it). From an older Mac the push doesn't say, and the tap goes
+  as before.
+- **A log for timings**, Debug builds only: `Documents/rap-phone.log` on the phone
+  (`RapPhone/App/PhoneLog.swift`), with each Mac's connection states, the list, opens,
+  attaches (from which event), requests arriving, taps, front and away. Ids and counts,
+  never a conversation's words.
 
 ## Order of work
 

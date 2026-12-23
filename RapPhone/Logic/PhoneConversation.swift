@@ -168,6 +168,7 @@ import RapSessionContract
             startOver()
             return
         }
+        mac?.trace?("following \(id): \(transcript.items.count) items held, \(d.requests.count) waiting")
         launch = d.launch
         following = .following
         summary = d.summary
@@ -200,6 +201,7 @@ import RapSessionContract
             let gone = ids.compactMap { prompts.removeValue(forKey: $0) }
             transcript.items.removeAll { item in gone.contains { $0 === item } }
         case .permissionRequested(let p):
+            mac?.trace?("request \(id) #\(e.seq), \(transcript.items.count) items")
             if let i = requests.firstIndex(where: { $0.id == p.id }) { requests[i] = p } else { requests.append(p) }
         case .permissionCancelled(let id):
             requests.removeAll { $0.id == id }
