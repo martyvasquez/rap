@@ -36,6 +36,16 @@ enum SampleMac {
         private var working = false
         private var started: Date?
         private var turns = 0
+        private var asked = 0
+        private var model = "opus"
+        private var mode = "default"
+        private var stop = false
+        /// Prompts sent while a turn ran, as the Mac's agent would queue them.
+        private var queue: [(id: String, text: String)] = []
+
+        private static func echo(_ text: String) -> String {
+            "The sample Mac has no agent. It heard: **\(text.prefix(80))**"
+        }
 
         init() {
             (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -54,7 +64,7 @@ enum SampleMac {
         }
 
         private var state: WireState {
-            WireState(phase: working ? .working : .idle, title: list[0].title, model: "opus", mode: "default",
+            WireState(phase: working ? .working : .idle, title: list[0].title, model: model, mode: mode,
                       models: [WireModel(value: "opus", name: "Opus 5.5"), WireModel(value: "haiku", name: "Haiku 5.5")],
                       modes: [WireMode(id: "default", name: "Ask before edits", detail: ""), WireMode(id: "plan", name: "Plan", detail: "")],
                       turnStarted: started?.timeIntervalSince1970)
@@ -63,8 +73,29 @@ enum SampleMac {
         func sessionCount() async -> Int { 4 }
 
         func call(_ request: Data, from device: DeviceID) async throws -> Data {
-            guard case .list? = try? WireRequest(data: request) else { throw ProtocolError(.unsupported, "the sample Mac only shows") }
-            return try WireReply.conversations(launch: launch, list: list).data()
+            guard let r = try? WireRequest(data: request) else { throw ProtocolError(.invalid, "malformed request") }
+            switch r {
+            case .list:
+                return try WireReply.conversations(launch: launch, list: list).data()
+            case .send(_, let text):
+                asked += 1
+                let id = "asked\(asked)"
+                add(WireEvent(.prompt(WirePrompt(id: id, text: text, queued: working))))
+                if working { queue.append((id, text)) } else { Task { await self.turn(prompt: nil, reply: Self.echo(text)) } }
+            case .interrupt:
+                stop = true
+            case .setModel(_, let m):
+                guard ["opus", "haiku"].contains(m) else { throw ProtocolError(.invalid, "not one of its models") }
+                model = m
+                add(WireEvent(.state(state)))
+            case .setMode(_, let m):
+                guard ["default", "plan"].contains(m) else { throw ProtocolError(.invalid, "not one of its modes") }
+                mode = m
+                add(WireEvent(.state(state)))
+            case .respond:
+                throw ProtocolError(.notFound, "that request is no longer waiting")
+            }
+            return try WireReply.ok.data()
         }
 
         func descriptor(for session: SessionID) async throws -> Data {
@@ -80,11 +111,12 @@ enum SampleMac {
             self.log = log
             for e in written { add(e) }
             add(WireEvent(.state(state)))
+            // One turn of its own, to see a reply stream; after that, what the composer sends.
             Task { [weak self] in
-                while let self {
-                    try? await Task.sleep(for: .seconds(6))
-                    await self.turn()
-                }
+                try? await Task.sleep(for: .seconds(6))
+                guard let self, !self.working else { return }
+                await self.turn(prompt: "Pull, then push again.",
+                                reply: "Done. `main` is rebased onto the remote and **pushed**; nothing else changed.")
             }
             return log
         }
@@ -143,38 +175,57 @@ enum SampleMac {
             return out
         }
 
-        /// A turn as an agent's goes: a prompt, thinking, a step, a reply streaming in.
-        private func turn() async {
+        /// A turn as an agent's goes: thinking, a step, a reply streaming in. `prompt`: one
+        /// of the sample's own, posted here (one the phone sent is already in the log).
+        private func turn(prompt: String?, reply: String) async {
             turns += 1
             let n = turns
-            func pause(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+            /// False when the turn was stopped meanwhile.
+            func pause(_ ms: Int) async -> Bool {
+                try? await Task.sleep(for: .milliseconds(ms))
+                return !stop
+            }
             working = true
+            stop = false
             started = Date()
             changed.yield()
-            add(WireEvent(.prompt(WirePrompt(id: "p\(n)", text: n % 2 == 1 ? "Pull, then push again." : "And tag it v0.1.\(n)."))))
+            if let prompt { add(WireEvent(.prompt(WirePrompt(id: "p\(n)", text: prompt)))) }
             add(WireEvent(.state(state)))
-            add(.messageStarted)
-            add(.blockStarted(id: "b\(n)a", kind: .thinking))
-            await pause(1500)
-            add(.thinking(text: "Rebase onto the remote's main, then push.", block: "b\(n)a"))
-            add(.blockStarted(id: "b\(n)b", kind: .tool(id: "live\(n)", name: "Bash")))
-            add(.tool(WireToolCall(id: "live\(n)", name: "Bash", input: .object(["command": .string("git pull --rebase && git push")]), kind: .execute)))
-            await pause(2500)
-            add(.toolResult(id: "live\(n)", text: "Successfully rebased and updated refs/heads/main.\nTo github.com:sample/rap.git\n   9fd7a2a..5d118ff  main -> main", isError: false, raw: nil, parent: nil))
-            add(.messageStarted)
-            add(.blockStarted(id: "b\(n)c", kind: .text))
-            let reply = "Done. `main` is rebased onto the remote and **pushed**; nothing else changed."
-            for word in reply.split(separator: " ", omittingEmptySubsequences: false) {
-                add(.blockDelta(id: "b\(n)c", text: word + " "))
-                await pause(120)
+            run: do {
+                add(.messageStarted)
+                add(.blockStarted(id: "b\(n)a", kind: .thinking))
+                guard await pause(1500) else { break run }
+                add(.thinking(text: "Rebase onto the remote's main, then push.", block: "b\(n)a"))
+                add(.blockStarted(id: "b\(n)b", kind: .tool(id: "live\(n)", name: "Bash")))
+                add(.tool(WireToolCall(id: "live\(n)", name: "Bash", input: .object(["command": .string("git pull --rebase && git push")]), kind: .execute)))
+                guard await pause(2500) else { break run }
+                add(.toolResult(id: "live\(n)", text: "Successfully rebased and updated refs/heads/main.", isError: false, raw: nil, parent: nil))
+                add(.messageStarted)
+                add(.blockStarted(id: "b\(n)c", kind: .text))
+                for word in reply.split(separator: " ", omittingEmptySubsequences: false) {
+                    add(.blockDelta(id: "b\(n)c", text: word + " "))
+                    guard await pause(120) else { break run }
+                }
+                add(.reply(text: reply, block: "b\(n)c", entry: "live-e\(n)"))
             }
-            add(.reply(text: reply, block: "b\(n)c", entry: "live-e\(n)"))
             add(.turnEnded(error: nil, seconds: max(1, Int(Date().timeIntervalSince(started ?? Date())))), date: Date())
+            let stopped = stop
+            stop = false
+            if stopped {
+                // As the Mac: an interrupt cancels what was queued.
+                queue = []
+                add(.notice("Interrupted · What should Claude do instead?"))
+            }
+            if let next = queue.first {
+                queue.removeFirst()
+                add(.promptTakenUp(id: next.id))
+                await turn(prompt: nil, reply: Self.echo(next.text))
+                return
+            }
             working = false
             started = nil
             add(WireEvent(.state(state)))
             changed.yield()
-            await pause(8000)
         }
     }
 }

@@ -2,8 +2,8 @@ import RapSessionContract
 import SwiftUI
 
 /// A conversation on the Mac, followed while this screen is up: its transcript as the Mac
-/// shows it, moving as the Mac works, and the working line under it. Read-only for now
-/// (docs/IPHONE-MILESTONE-1.md, step D): the composer and the request card come next.
+/// shows it, moving as the Mac works, the working line under it, and the composer
+/// (docs/IPHONE-MILESTONE-1.md, steps D and E). The request card comes next.
 struct ConversationScreen: View {
     let mac: PhoneMac
     let id: String
@@ -45,7 +45,9 @@ private struct Followed: View {
         }
         // Starts at the end and stays there as the transcript grows, unless scrolled away.
         .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
         .overlay { overlay }
+        .safeAreaInset(edge: .bottom, spacing: 0) { PhoneComposer(conversation: conversation, trouble: mac.trouble) }
         .safeAreaInset(edge: .top, spacing: 0) { banner }
         .navigationTitle(conversation.title.isEmpty ? "Conversation" : conversation.title)
     }

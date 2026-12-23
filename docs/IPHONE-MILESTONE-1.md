@@ -366,6 +366,26 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 - **Not measured:** a very long transcript. Every row is built, as on the Mac; on a phone
   that may need to change.
 
+**Step E, 2026-12-22: the composer, seen in the simulator only.**
+
+- **`RapPhone/Views/PhoneComposer.swift`**, under the transcript: a field that grows to six
+  lines, a round button that sends (or, while a turn runs and nothing is typed, stops it),
+  and under it the mode and the model as menus, showing what the Mac says is in force.
+- **What's typed is the Mac's turn.** It appears in the transcript when the Mac says it was
+  posted, and is kept in the field if the Mac didn't take it. Sent while a turn runs, it
+  waits in the Mac's queue and shows dashed, as on the Mac. A refusal is said in red above
+  the field.
+- **Nothing can be typed** while the Mac can't be reached or after it closed the
+  conversation; the field says which.
+- **The logic was step C's** and is tested there against the Mac's own service. The screen
+  was exercised in the simulator against the sample Mac, which now takes a prompt, a stop,
+  a model and a mode: a prompt sent by the composer's own code came back as the transcript's
+  and its reply streamed (`docs/design/iphone-composer.png`). **Nobody has tapped it**: the
+  simulator was driven by launch arguments, so the keyboard, the menus and the stop button
+  under a finger are untried.
+- **Not there:** slash commands, quotes, images, the reasoning effort, the prompt suggestion,
+  Remote Control and the context ring (rows of the inventory, later).
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
