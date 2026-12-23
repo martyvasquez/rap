@@ -16,6 +16,7 @@ enum SampleMac {
     static var openFirst: Bool { wanted && UserDefaults.standard.bool(forKey: "RapOpenFirst") }
     /// `-RapSampleLost YES`: a few seconds in, the sample Mac is shown as one that can't be
     /// reached, to look at a conversation left on screen when that happens.
+    static var switches: Bool { wanted && UserDefaults.standard.bool(forKey: "RapSampleSwitch") }
     static var lost: Bool { wanted && UserDefaults.standard.bool(forKey: "RapSampleLost") }
 
     private static var link: LoopbackLink?

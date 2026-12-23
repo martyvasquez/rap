@@ -45,7 +45,11 @@ struct MacListView: View {
             .toolbarBackground(PhoneTheme.chrome, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
                 if let mac = model.macs.first(where: { $0.id == route.mac }) {
-                    ConversationScreen(mac: mac, id: route.session)
+                    // Its own identity: a path replaced by another conversation's (a tapped
+                    // notification while one is open) is then a new screen, so the old one
+                    // disappears and closes its own conversation and the new one opens its.
+                    // Without it the screen was kept, still showing the first conversation.
+                    ConversationScreen(mac: mac, id: route.session).id(route)
                 }
             }
         }
@@ -58,7 +62,16 @@ struct MacListView: View {
         .onAppear { follow() }
 #if DEBUG
         .onChange(of: model.shown.first?.sessions.conversations.first?.id) { _, first in
-            if SampleMac.openFirst, path.isEmpty, let first, let mac = model.shown.first { path = [Route(mac: mac.id, session: first)] }
+            if SampleMac.openFirst, path.isEmpty, let first, let mac = model.shown.first {
+                path = [Route(mac: mac.id, session: first)]
+                // (`-RapSampleSwitch YES`: then, as a tapped notification does, to another.)
+                if SampleMac.switches, let other = mac.sessions.conversations.dropFirst(2).first?.id {
+                    Task {
+                        try? await Task.sleep(for: .seconds(4))
+                        model.opening = AttentionTarget(mac: mac.id, session: other)
+                    }
+                }
+            }
         }
 #endif
     }

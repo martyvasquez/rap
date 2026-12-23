@@ -513,6 +513,14 @@ the schema). A tap for a request the app never saw opened its conversation. Tap 
 0.6 s with the app in the background, 5.8 s from closed, 3.9 s of that the link connecting
 through iCloud.
 
+**A tap while another conversation is open, 2026-12-23: fixed; rap-link 0.4.1.** On the
+device at `96f84de` a notification for conversation B, tapped with A on screen, left A
+showing: the path was replaced, but SwiftUI kept the screen, which chooses its conversation
+only as it appears. Going back then closed B's id, and A stayed attached unseen. The
+destination now has the route's identity, so B is a new screen. Seen in the simulator
+(`-RapSampleSwitch YES`). 0.4.1 judges a connection on return to the front before telling
+the Mac the phone is back (2.2 s saved after a suspension); nothing but the pin here.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

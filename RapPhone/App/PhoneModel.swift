@@ -36,6 +36,9 @@ import UserNotifications
         id = "sample"
         host = nil
         sampleName = name
+#if DEBUG
+        sessions.trace = { PhoneLog.note("sample \($0)") }
+#endif
         Task { [weak self] in
             for await update in connection.updates {
                 guard let self else { return }
