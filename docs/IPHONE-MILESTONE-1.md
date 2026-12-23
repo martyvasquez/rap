@@ -554,6 +554,12 @@ pushes are best-effort, so coming back to the app still clears what's stale. Wit
 Mac names its contracts in each ticket, and the link never dials one that doesn't speak
 Rap's; the app's own hide-and-disconnect stays as a guard.
 
+**`2ab3231` passed on the phone, 2026-12-23**: the non-Rap Mac stays idle, and a request
+answered on the Mac takes its notification down within a second, even with the app swiped
+away. One thing from its log: both subscriptions were saved again 10 s into a launch,
+because iOS says the iCloud account changed at most launches and the app forgot them each
+time. They're now forgotten only when the account's id is a different one.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

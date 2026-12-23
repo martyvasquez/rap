@@ -207,10 +207,7 @@ import UserNotifications
         }
         NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                // Another account's database has no subscription of ours.
-                UserDefaults.standard.removeObject(forKey: AttentionNotice.subscribedKey)
-                UserDefaults.standard.removeObject(forKey: AttentionNotice.withdrawalKey)
-                self?.notifications.subscribed = false
+                await self?.forgetSubscriptionsIfTheAccountIsAnother()
                 await self?.link?.accountChanged()
                 self?.sync()
             }
@@ -251,6 +248,23 @@ import UserNotifications
     func refresh() async { await link?.checkAll() }
 
     // MARK: Notifications
+
+    /// Another account's database has no subscription of ours, so what's remembered as saved
+    /// is forgotten. Only when the account really is another: iOS posts the change at most
+    /// launches with the account the same, and forgetting then saved both again each time
+    /// (seen on the device: "subscribed to withdrawals" twice, 10 s apart).
+    private func forgetSubscriptionsIfTheAccountIsAnother() async {
+        let now = try? await CKContainer(identifier: Self.container).userRecordID().recordName
+        let before = UserDefaults.standard.string(forKey: "attention.account")
+        guard AttentionNotice.accountIsAnother(before: before, now: now) else {
+            if before == nil, let now { UserDefaults.standard.set(now, forKey: "attention.account") }
+            return
+        }
+        UserDefaults.standard.set(now, forKey: "attention.account")
+        UserDefaults.standard.removeObject(forKey: AttentionNotice.subscribedKey)
+        UserDefaults.standard.removeObject(forKey: AttentionNotice.withdrawalKey)
+        notifications.subscribed = false
+    }
 
     /// Asks, once per run, whether Rap may notify: after the Macs have been looked for, not at
     /// launch. Then reads what the answer is.
@@ -299,6 +313,10 @@ import UserNotifications
             UserDefaults.standard.set(true, forKey: AttentionNotice.subscribedKey)
             notifications.subscribed = true
             notifications.problem = nil
+            // Whose database it was saved in, to know a different account when one comes.
+            if let account = try? await CKContainer(identifier: Self.container).userRecordID().recordName {
+                UserDefaults.standard.set(account, forKey: "attention.account")
+            }
         } catch {
             notifications.problem = "Notifications aren't set up yet: \(error.localizedDescription)"
         }

@@ -68,6 +68,14 @@ import Testing
         #expect(AttentionNotice.withdrawal != AttentionNotice.subscription && AttentionNotice.withdrawalKey != AttentionNotice.subscribedKey)
     }
 
+    @Test func subscriptionsAreForgottenOnlyWhenTheAccountIsAnother() {
+        #expect(AttentionNotice.accountIsAnother(before: "_a", now: "_b"))
+        // The same account (iOS says "changed" at most launches), one not read yet, one that can't be read now.
+        #expect(!AttentionNotice.accountIsAnother(before: "_a", now: "_a"))
+        #expect(!AttentionNotice.accountIsAnother(before: nil, now: "_a"))
+        #expect(!AttentionNotice.accountIsAnother(before: "_a", now: nil))
+    }
+
     @Test func theSubscriptionIsRapsOwn() {
         // The link's test app's id: saving under it would replace that app's subscription.
         #expect(AttentionNotice.subscription != "maclink-attention-v2")

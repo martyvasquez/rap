@@ -28,6 +28,15 @@ nonisolated enum AttentionNotice {
     static var subscribedKey: String { "attention.subscribed." + subscription }
     static var withdrawalKey: String { "attention.subscribed." + withdrawal }
 
+    /// Whether the iCloud account is a different one from the one the subscriptions were
+    /// saved in. Not when it can't be read now (signed out, or no network: nothing can be
+    /// saved then anyway, and it's asked again when the account is back), and not the
+    /// first time it's read.
+    static func accountIsAnother(before: String?, now: String?) -> Bool {
+        guard let before, let now else { return false }
+        return before != now
+    }
+
     /// Which of the notifications shown (record → its identifier) to take down when a push
     /// says `record` was deleted: that record's, and nothing else.
     static func withdrawn(record: String, shown: [String: String]) -> [String] { shown[record].map { [$0] } ?? [] }
