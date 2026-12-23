@@ -215,8 +215,7 @@ Separate from the screens, and where the link's rules live. Everything the MacLi
 - the link starts over by itself when a log was made again (rap-link 0.1.2); events from an
   attachment being replaced are dropped (0.2.3 does this in the client);
 - the models and modes from the descriptor, replaced by a `state` that carries them;
-- a request's choices offered by label whatever their kind; a quick answer only where the
-  Mac names one;
+- a request's choices offered by label whatever their kind; no answer from a notification;
 - a kind or an update it doesn't know is skipped, not fatal. (`WireChoice.Kind` reads an
   unknown value as `other`; `WireUpdate` doesn't, so that event is skipped whole.)
 
@@ -248,9 +247,9 @@ ones that bit:
 - **The app may fall behind in a big replay.** From 0.3.2 the link keeps every update until
   the app reads it, so nothing is lost, but memory grows meanwhile: heavy drawing stays off
   the path that takes updates.
-- **A notification's buttons** go through `LinkClient.answerFromNotification(recordName:quick:)`,
-  which returns false when the Mac named no quick answer: then open the app. The category is
-  registered at launch; the record's name comes from the `CKQueryNotification`.
+- **A notification has no buttons** (from rap-link 0.4.0; the plan had quick Approve and
+  Deny). The category is registered at launch; the record's name and its conversation come
+  from the `CKQueryNotification`.
 - **Info.plist:** `NSLocalNetworkUsageDescription` (declined, only global IPv6 paths work)
   and `UIBackgroundModes: remote-notification`.
 
@@ -500,6 +499,20 @@ again on the phone at `f13cf9a`: all fixed. Then, for 0.3.3:
   attaches (from which event), requests arriving, taps, front and away. Ids and counts,
   never a conversation's words.
 
+**No answers from a notification, 2026-12-23: rap-link 0.4.0.** The owner's decision, after
+the buttons showed on questions and plans they couldn't answer: "You always need to see what
+is asked of you." A notification says the Mac needs you, and a tap opens the conversation at
+its card. Gone: the phone's Approve and Deny and its "has to be answered in Rap" notice;
+on the Mac, naming a quick approve and deny for each request (`RemoteAnswer.quick`) and its
+tests. The step G and H records above say what was true then.
+
+From the device at `b6e9114`: `rap-attention-v2` saved once Rap Debug had published a
+request on 0.3.3 (a subscription can't ask for a field the schema hasn't seen, so the first
+save failed and the retry at the next refresh did it; for Production the field goes with
+the schema). A tap for a request the app never saw opened its conversation. Tap to card:
+0.6 s with the app in the background, 5.8 s from closed, 3.9 s of that the link connecting
+through iCloud.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
@@ -512,7 +525,7 @@ Each step ends with something the owner can see or run. Sizes are estimates.
 | D | The transcript screen, read-only: prompts, replies in Markdown, thinking, tool steps collapsed and opened, lines, the working line, the turn's time. | large | A conversation on the phone as Rap shows it, moving as the Mac works. A prompt typed on the Mac appears. |
 | E | The composer: send, interrupt; the model and the mode. | small | A prompt typed on the phone runs on the Mac. |
 | F | Requests: the card with what's asked and its choices; gone when answered on the Mac. One the phone can't answer says so. | small | Allow once, Always allow, Deny and a plan's choices work from the phone. |
-| G | Notifications: registered for push; a "needs you" notification, its quick Approve and Deny, and opening the app at that conversation. | small | With the app away, the phone asks; a tap lands in the conversation. |
+| G | Notifications: registered for push; a "needs you" notification, and opening the app at that conversation. (Quick Approve and Deny were built, then removed: 2026-12-23.) | small | With the app away, the phone asks; a tap lands in the conversation. |
 | H | A device session with the link's agent, against the seven points at the top. | small | The written result. |
 
 A comes first so there is something on the phone at once, and because it needs the signing

@@ -294,20 +294,6 @@ import UserNotifications
         return waiting
     }
 
-    /// A notification's Approve or Deny: the choice the Mac named for it, sent through iCloud.
-    /// When there's none to send (the Mac named none, or the request is gone), says so, and a
-    /// tap on that leads to the conversation.
-    func answer(record: String, session: String? = nil, approve: Bool) async {
-        guard let link else { return }
-        if await link.answerFromNotification(recordName: record, quick: approve ? .approve : .deny) { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Not answered"
-        content.body = link.attentionError ?? "This one has to be answered in Rap."
-        content.userInfo = [AttentionNotice.recordKey: record]
-        if let session { content.userInfo[AttentionNotice.sessionKey] = session }
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "unanswered." + record, content: content, trigger: nil))
-    }
-
     /// A notification was tapped: show its conversation, or its Mac's list when the request
     /// no longer waits.
     func open(record: String, session: String? = nil) async {

@@ -576,7 +576,7 @@ import Testing
         #expect(await service.blocked().isEmpty)
     }
 
-    @Test func anAttentionNamesItsQuickAnswersAndADeviceMayAlwaysAllowAsTheCardDoes() async throws {
+    @Test func anAttentionOffersTheCardsChoicesAndADeviceMayAlwaysAllowAsTheCardDoes() async throws {
         let log = try await service.eventLog(for: sessionID)
         conversation.post("push it")
         await settle()
@@ -592,9 +592,7 @@ import Testing
         #expect(blocked.map(\.request) == ["r1", "r2", "r3"])
         // The project as the card names it (here the hosted project's own name).
         #expect(blocked[0].choices == ["Allow once", "Always allow git push in project", "Deny"])
-        #expect(blocked[0].approve == "Allow once" && blocked[0].deny == "Deny")
-        #expect(blocked[1].approve == nil && blocked[1].deny == "No, keep planning")
-        #expect(blocked[2].approve == nil && blocked[2].deny == nil && blocked[2].choices == ["A", "B", "Skip"])
+        #expect(blocked[2].choices == ["A", "B", "Skip"])
 
         // In the app the device is offered the same three, and "always" allows with Claude Code's rule.
         let asked = try events(log).compactMap { if case .permissionRequested(let p) = $0.kind { p } else { nil } }.first { $0.id == "r1" }

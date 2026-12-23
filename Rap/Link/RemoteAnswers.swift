@@ -21,32 +21,14 @@ import RapSessionContract
 /// - several questions, or one that takes several answers: nothing. The device is told to
 ///   answer on the Mac (`WirePermission.choices` is empty).
 ///
-/// A notification's quick Approve and Deny (`quick`) go by what a choice means, never by its
-/// place in the list: Grok lists "Yes, and don't ask again" first and "Yes, proceed" second.
+/// A notification offers none of these: it only says the Mac needs its person, and a tap
+/// opens the app at the request, where every choice is shown with what's asked (the owner's
+/// decision, 2026-12-23; rap-link 0.4.0 has no quick answers).
 struct RemoteAnswer {
     var choice: WireChoice
     var decision: PermissionDecision
     /// The mode the conversation is in afterwards (approving a plan sets one).
     var mode: String?
-
-    /// Which of a request's answers a notification's quick Approve and Deny give, as places
-    /// in `answers`; nil: that button answers nothing, and the device says to open the app.
-    ///
-    /// - Approve: the one answer that allows this once. None when there are several (a plan's
-    ///   ways to start) or none. Never one that allows from now on.
-    /// - Deny: the answer that refuses this once and lets the agent go on, else the one that
-    ///   refuses and stops the turn. None when there are several of those. Never one that
-    ///   refuses from now on (Grok's "No, and don't ask again for this command").
-    /// - A question has neither: an option isn't an approval, and "Skip" refuses nothing.
-    static func quick(_ answers: [RemoteAnswer], to p: PermissionRequest) -> (approve: Int?, deny: Int?) {
-        func only(_ kind: WireChoice.Kind) -> Int? {
-            let places = answers.indices.filter { answers[$0].choice.kind == kind }
-            return places.count == 1 ? places[0] : nil
-        }
-        if p.choices.isEmpty, p.toolName == "AskUserQuestion" { return (nil, nil) }
-        let refusesOnce = answers.contains { $0.choice.kind == .rejectOnce }
-        return (only(.allowOnce), refusesOnce ? only(.rejectOnce) : only(.rejectAndStop))
-    }
 
     /// `projectName` is the project as the card names it ("Always allow … in rap").
     static func answers(to p: PermissionRequest, autoModeOffered: Bool, projectName: String) -> [RemoteAnswer] {

@@ -140,10 +140,9 @@ import Testing
         await settle()
         let p = try #require(c.requests.first).permission
         #expect(p.choices.map(\.kind) == [.allowAlways, .allowOnce, .rejectOnce, .rejectAlways, .other, .other])
-        // A device's quick answers: allow once and refuse once, by what they mean.
+        // A device is offered them all, each with its kind.
         let answers = RemoteAnswer.answers(to: p, autoModeOffered: false, projectName: "rap")
-        let quick = RemoteAnswer.quick(answers, to: p)
-        #expect(quick.approve.map { answers[$0].choice.id } == "allow-once" && quick.deny.map { answers[$0].choice.id } == "reject-once")
+        #expect(answers.map(\.choice.kind) == [.allowAlways, .allowOnce, .rejectOnce, .rejectAlways, .other, .other])
     }
 
     @Test func modeAndLevelAreConfigOptions() async throws {

@@ -252,61 +252,23 @@ import Testing
         #expect(card?.title == "Always allow" && card?.code == "npm test in rap" && card?.detail == "You won’t be asked again in this project.")
     }
 
-    // MARK: A notification's quick Approve and Deny
+    // MARK: What a choice means
 
-    private func quick(_ p: PermissionRequest, auto: Bool = false) -> [String?] {
-        let answers = RemoteAnswer.answers(to: p, autoModeOffered: auto, projectName: "rap")
-        let q = RemoteAnswer.quick(answers, to: p)
-        return [q.approve.map { answers[$0].choice.label }, q.deny.map { answers[$0].choice.label }]
-    }
-
-    @Test func quickApproveAllowsOnceAndQuickDenyRefusesByWhatAChoiceMeansNotItsPlace() {
-        // Claude Code, with a rule suggested: never the "always".
-        let rule: JSONObject = ["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "git push:*"]], "destination": "session"]
-        #expect(quick(claude("Bash", ["command": "git push"], suggestions: [rule])) == ["Allow once", "Deny"])
-        #expect(quick(claude("Bash", ["command": "git push"])) == ["Allow once", "Deny"])
-        // Grok lists "don't ask again" first and an approval second.
-        // Its choices as they arrived on the device, 2026-12-22: the fourth refuses from now on,
-        // and isn't the quick Deny any more than "don't ask again" is the quick Approve.
+    @Test func aChoiceKeepsTheKindItsAgentGaveItWhateverItsPlace() {
+        // Grok's choices as they arrived on the device, 2026-12-22: "don't ask again" first,
+        // and the fourth refuses from now on.
         let grok = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "rm -rf build", choices: [
             PermissionChoice(id: "always-allow", label: "Yes, and don't ask again for bash commands", kind: .allowAlways),
             PermissionChoice(id: "allow-once", label: "Yes, proceed", kind: .allowOnce),
             PermissionChoice(id: "reject-once", label: "No, and tell Grok what to do differently", kind: .rejectOnce),
             PermissionChoice(id: "reject-always", label: "No, and don't ask again for this command", kind: .rejectAlways),
         ])
-        #expect(quick(grok) == ["Yes, proceed", "No, and tell Grok what to do differently"])
         #expect(RemoteAnswer.answers(to: grok, autoModeOffered: false, projectName: "rap").map(\.choice.kind)
                 == [.allowAlways, .allowOnce, .rejectOnce, .rejectAlways])
-        // Only lasting answers, or kinds Rap doesn't know: neither button answers.
         let lasting = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
             PermissionChoice(id: "a", label: "Always", kind: .allowAlways), PermissionChoice(id: "b", label: "Never", kind: .rejectAlways),
             PermissionChoice(id: "c", label: "Maybe", kind: .other)])
-        #expect(quick(lasting) == [nil, nil])
         #expect(RemoteAnswer.answers(to: lasting, autoModeOffered: false, projectName: "rap").map(\.choice.kind) == [.allowAlways, .rejectAlways, .other])
-        // Codex: refusing once is preferred to refusing and stopping.
-        let codex = PermissionRequest(id: "7", kind: .execute, title: "Run this command?", summary: "touch a.txt",
-                                      choices: CodexProvider.choices(nil, forCommand: true).choices)
-        let offered = CodexProvider.choices(nil, forCommand: true).choices
-        #expect(quick(codex) == [offered.first { $0.kind == .allowOnce }?.label, offered.first { $0.kind == .rejectOnce }?.label])
-    }
-
-    @Test func aButtonThatCouldMeanSeveralThingsAnswersNothing() {
-        // Only "always" and a refusal: no quick Approve.
-        let onlyAlways = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
-            PermissionChoice(id: "a", label: "Yes, always", kind: .allowAlways), PermissionChoice(id: "c", label: "No", kind: .rejectAndStop)])
-        #expect(quick(onlyAlways) == [nil, "No"])
-        // Two that allow once, two that refuse and stop: neither.
-        let several = PermissionRequest(id: "g", kind: .execute, title: "Run?", summary: "ls", choices: [
-            PermissionChoice(id: "a", label: "Yes", kind: .allowOnce), PermissionChoice(id: "b", label: "Yes, in a sandbox", kind: .allowOnce),
-            PermissionChoice(id: "c", label: "No", kind: .rejectAndStop), PermissionChoice(id: "d", label: "No, and stop", kind: .rejectAndStop)])
-        #expect(quick(several) == [nil, nil])
-        // A plan has several ways to start: no quick Approve; Deny keeps planning.
-        #expect(quick(claude("ExitPlanMode", ["plan": "1. Do it"]), auto: true) == [nil, "No, keep planning"])
-        // A question: neither (an option isn't an approval, and "Skip" refuses nothing).
-        let q: JSONObject = ["question": "Which?", "options": [["label": "A"], ["label": "B"]]]
-        #expect(quick(claude("AskUserQuestion", ["questions": [q]])) == [nil, nil])
-        // Even a question with one option.
-        #expect(quick(claude("AskUserQuestion", ["questions": [["question": "Sure?", "options": [["label": "Yes"]]]]])) == [nil, nil])
     }
 
 

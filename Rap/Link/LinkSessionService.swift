@@ -390,8 +390,7 @@ final class LinkSessionService: SessionService, AttentionSource {
 
     // MARK: AttentionSource
 
-    private typealias Answerable = (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)],
-                                    approve: String?, deny: String?)
+    private typealias Answerable = (request: Conversation.Request, answers: [(label: String, answer: RemoteAnswer)])
 
     /// A conversation's requests a device can answer, in order, each with the labels it's offered by.
     private func answerable(_ c: Conversation) -> [Answerable] {
@@ -405,11 +404,7 @@ final class LinkSessionService: SessionService, AttentionSource {
                 let n = seen[a.choice.label]!
                 return (n == 1 ? a.choice.label : "\(a.choice.label) (\(n))", a)
             }
-            // What a notification's quick Approve and Deny send, by what the choice means
-            // (RemoteAnswer.quick). An attention carries its first four choices, and the link
-            // ignores a quick answer that isn't among them: that button then answers nothing.
-            let quick = RemoteAnswer.quick(answers, to: r.permission)
-            return (r, labelled, quick.approve.map { labelled[$0].label }, quick.deny.map { labelled[$0].label })
+            return (r, labelled)
         }
     }
 
@@ -423,8 +418,7 @@ final class LinkSessionService: SessionService, AttentionSource {
                 let what = [p.title, p.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
                 return AttentionHost.Blocked(sessionID: SessionID(unchecked: SessionContract.sessionID(for: c.id)), request: a.request.id,
                                              title: c.displayTitle, program: c.provider.agentName,
-                                             message: what.isEmpty ? "Needs your decision" : what, choices: a.answers.map(\.label),
-                                             approve: a.approve, deny: a.deny)
+                                             message: what.isEmpty ? "Needs your decision" : what, choices: a.answers.map(\.label))
             }
         }
     }

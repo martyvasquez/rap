@@ -177,7 +177,7 @@ they are sounds and the dropdown; a conversation's are not macOS notifications.
 
 | # | Feature on the Mac | Status | What it needs | Why excluded | Size |
 |---|---|---|---|---|---|
-| 69 | Attention: a conversation asks for permission or a choice | covered | The link's attention: one per waiting request, quick Approve and Deny by meaning, about 3 s after the app leaves the screen. | | small |
+| 69 | Attention: a conversation asks for permission or a choice | covered | The link's attention: one per waiting request, about 3 s after the app leaves the screen. No answer from the notification: a tap opens the card. | | small |
 | 70 | Done: a conversation finished while you weren't looking | to add | **Needs rap-link:** an attention is a request with choices. A notice with none (a title, a line, the session to open) is new there. Then Rap publishes one where it raises `.done` today. | | medium |
 | 71 | Error: a conversation failed | to add | As row 70, where Rap raises `.error`. | | small |
 | 72 | A terminal's program: blocked, error, done (OSC 7501) | to add | Rows 59 and 70. Blocked has no choices to offer: it opens the terminal. | | small |

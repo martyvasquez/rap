@@ -55,9 +55,8 @@ No behaviour changes: nothing in the app calls this yet.
   `rejectOnce`, `rejectAlways`, `rejectAndStop`, or `other`. `rejectAlways` was added after
   the quick-answer check (2026-12-22): Rap filed ACP's `reject_always` under `rejectOnce`, so
   Grok's "No, and don't ask again for this command" reached a device as a one-time refusal,
-  and with two of those Grok had no quick Deny. An ACP kind Rap doesn't know is `other` now
-  (it was taken for `allowOnce`). A lasting choice, either way, and `other` are never a
-  quick answer.
+  An ACP kind Rap doesn't know is `other` now (it was taken for `allowOnce`). The kind is
+  what a device goes by to light the one-time approval on its card, never a lasting choice.
 - **Adding a kind, from now on.** `WireChoice.Kind` reads a kind it doesn't know as `other`
   (as `WireToolKind` does), so a client built from 2026-12-22 on keeps reading an event and
   a descriptor that carry a newer kind, and offers that choice by its label. That, or a new
@@ -91,7 +90,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.3.3, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.4.0, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -116,15 +115,12 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   request it names (rap-link 0.2.0; before, only a conversation's first). An answer that
   names none, from a device on an older link, goes to the first. Choices are labels, the
   same ones as in the app, and a request with no choices (several questions) isn't offered.
-  A notification's quick Approve and Deny send the choices Rap names for them (rap-link
-  0.2.1; before, the first and second in the list, which for Grok were "don't ask again" and
-  an approval), by what a choice means (`RemoteAnswer.quick`):
-  Approve is the one choice that allows this once, and never one that allows from now on;
-  Deny is the one that refuses this once, else the one that refuses and stops the turn,
-  and never one that refuses from now on.
-  Where that isn't one choice the button answers nothing and the device says to open the
-  app: a plan has no quick Approve (three ways to start), a question has neither. An
-  attention carries a request's first four choices; a quick answer past those isn't sent.
+  A notification has no Approve or Deny (rap-link 0.4.0, the owner's decision of
+  2026-12-23: "You always need to see what is asked of you"). It says the Mac needs its
+  person; a tap opens the app at the conversation and the request's card, with what's asked
+  and every choice. iCloud fixes a subscription's category, so buttons showed on every
+  notification, including a question's and a plan's, where they could answer nothing. The
+  attention's record says its conversation in the open (0.3.3), so the tap needs no lookup.
   A device connected to this Mac at that moment isn't notified, since it
   shows the request itself (0.1.3); if every device is connected the attention is held and
   sent once one has gone. So after leaving the app on the phone with a request waiting, the

@@ -23,9 +23,7 @@ nonisolated enum AttentionNotice {
     /// Remembered per subscription id, so a new id is saved even where an old one was.
     static var subscribedKey: String { "attention.subscribed." + subscription }
     static let category = "RAP_ATTENTION"
-    static let approve = "quick.approve"
-    static let deny = "quick.deny"
-    /// In a notification the app posts itself: the record the first one was about.
+    /// For a notification the app posts itself (none now): the record and conversation it's about.
     static let recordKey = "rap.record"
     static let sessionKey = "rap.session"
     /// The alert's words, in Localizable.strings: iCloud fills in the Mac's name.
