@@ -285,6 +285,33 @@ import Testing
         return false
     }
 
+    @Test func eventsAreTakenTogetherAndInOrder() async throws {
+        await turn("hello", "Hi there.", message: "m1")
+        let p = try await phone()
+        #expect(await eventually { p.sessions.listed })
+        let c = p.sessions.open(id)
+        #expect(await eventually { c.following == .following && same(c) })
+        // Held back, as while a replay's thousands arrive: nothing changes until they're taken.
+        c.batch = .seconds(60)
+        await turn("and again", "Once more.", message: "m2")
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(c.transcript.items.count == 2 && c.phase == .idle)
+        c.flush()
+        #expect(same(c) && c.transcript.items.count == 4 && c.phase == .idle && c.skipped == 0)
+        // Leaving takes what's waiting first, so coming back asks from the right place.
+        await turn("a third", "Yes.", message: "m3")
+        try? await Task.sleep(for: .milliseconds(200))
+        p.sessions.close(id)
+        #expect(c.transcript.items.count == 6)
+        c.batch = .milliseconds(30)
+        #expect(await detached(p))
+        await turn("a fourth", "And this.", message: "m4")
+        #expect(p.sessions.open(id) === c)
+        #expect(await eventually { same(c) && c.transcript.items.count == 8 })
+        #expect(c.startedOver == 0)
+        await p.stop()
+    }
+
     @Test func aConversationLeftAndOpenedAgainGoesOnFromWhereItWas() async throws {
         await turn("hello", "Hi there.", message: "m1")
         let p = try await phone()
@@ -349,6 +376,7 @@ import Testing
         let session = SessionID(unchecked: id)
         c.took(SessionEvent(sessionID: session, seq: 900, time: 0, payload: Data(#"{"kind":{"update":{"type":"hologram"}}}"#.utf8)))
         c.took(SessionEvent(sessionID: session, seq: 901, time: 0, payload: try WireEvent(.update(.notice("still here"))).payloads()[0]))
+        c.flush()   // events are taken in batches now
         #expect(c.skipped == 1 && c.transcript.items.map(\.text) == ["still here"])
         await p.stop()
     }

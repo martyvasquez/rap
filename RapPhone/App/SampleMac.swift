@@ -16,6 +16,9 @@ enum SampleMac {
     static var openFirst: Bool { wanted && UserDefaults.standard.bool(forKey: "RapOpenFirst") }
     /// `-RapSampleLost YES`: a few seconds in, the sample Mac is shown as one that can't be
     /// reached, to look at a conversation left on screen when that happens.
+    /// `-RapSampleLong 20000`: the first conversation is a finished transcript of about that
+    /// many events (the most a Mac keeps for a device), to time its replay and its drawing.
+    static var long: Int { wanted ? UserDefaults.standard.integer(forKey: "RapSampleLong") : 0 }
     static var switches: Bool { wanted && UserDefaults.standard.bool(forKey: "RapSampleSwitch") }
     static var lost: Bool { wanted && UserDefaults.standard.bool(forKey: "RapSampleLost") }
 
@@ -158,9 +161,15 @@ enum SampleMac {
         func eventLog(for session: SessionID) async throws -> EventLog {
             guard session.rawValue == first else { throw ProtocolError(.notFound, "this sample conversation can't be followed") }
             if let log { return log }
-            let log = EventLog(id: session)
+            let log = EventLog(id: session, retention: 20_000)
             self.log = log
-            for e in written { add(e) }
+            let long = SampleMac.long
+            for e in long > 0 ? Self.longTranscript(events: long, cwd: cwd) : written { add(e) }
+            if long > 0 {
+                add(WireEvent(.state(state)))
+                PhoneLog.note("sample: a long transcript of \(log.lastSeq) entries")
+                return log
+            }
             add(WireEvent(.state(state)))
             // One turn of its own, to see a reply stream; after that, what the composer sends.
             Task { [weak self] in
@@ -223,6 +232,45 @@ enum SampleMac {
             out.append(WireEvent(.update(.reply(text: "The push was rejected: `main` moved on the remote. Pull first?", block: nil, entry: "e2"))))
             out.append(WireEvent(.update(.turnEnded(error: nil, seconds: 9)), date: Date().addingTimeInterval(-20 * 60).timeIntervalSince1970))
             out.append(WireEvent(.update(.warning("Context is 82% full."))))
+            return out
+        }
+
+        /// A long finished transcript: turns of a prompt, a thought, six steps and a reply in
+        /// Markdown (16 events), with a result of 60 KB every 50th turn so that events sent
+        /// in parts are among them.
+        private static func longTranscript(events: Int, cwd: String) -> [WireEvent] {
+            var out: [WireEvent] = []
+            let line = String(repeating: "Rap/Projects/Project.swift:212:    func closeTab(_ id: UUID) {\n", count: 6)
+            var turn = 0
+            while out.count < events {
+                turn += 1
+                out.append(WireEvent(.update(.userPrompt(text: "Turn \(turn): find where tabs are closed and say what happens to the selection.", imageCount: 0))))
+                out.append(WireEvent(.update(.thinking(text: "Look at closeTab and at who calls rebuild().", block: nil))))
+                for step in 1...6 {
+                    let id = "t\(turn)-\(step)"
+                    let big = step == 6 && turn % 50 == 0
+                    out.append(WireEvent(.update(.tool(WireToolCall(id: id, name: step % 2 == 0 ? "Read" : "Grep",
+                                                                    input: .object(step % 2 == 0 ? ["file_path": .string(cwd + "/Rap/Projects/Project.swift")] : ["pattern": .string("func closeTab")]),
+                                                                    kind: step % 2 == 0 ? .read : .search)))))
+                    out.append(WireEvent(.update(.toolResult(id: id, text: big ? String(repeating: line, count: 160) : line, isError: false, raw: nil, parent: nil))))
+                }
+                out.append(WireEvent(.update(.reply(text: """
+                    ## Turn \(turn)
+
+                    Closing a tab rebuilt the **whole** sidebar. The fix keeps the rows and removes one:
+
+                    - `closeTab` no longer calls `rebuild()`
+                    - the selection moves to the *next* tab first
+
+                    ```swift
+                    func closeTab(_ id: UUID) {
+                        select(after: id)
+                        tabs.removeAll { $0.id == id }
+                    }
+                    ```
+                    """, block: nil, entry: "e\(turn)"))))
+                out.append(WireEvent(.update(.turnEnded(error: nil, seconds: 40 + turn % 90)), date: Date().addingTimeInterval(Double(turn - 2000) * 60).timeIntervalSince1970))
+            }
             return out
         }
 

@@ -181,6 +181,7 @@ import UserNotifications
         loaded = true
 #if DEBUG
         if link == nil {
+            if SampleMac.long > 0 { PhoneLog.watchMainThread(for: 40) }
             Task { macs = [await SampleMac.start()] }
             return
         }

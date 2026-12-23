@@ -125,6 +125,7 @@ extension HostConnection: MacLink {}
     /// (the last few left), unless the Mac closed it.
     func close(_ id: String) {
         guard let c = followed.removeValue(forKey: id) else { return }
+        c.flush()
         trace?("close \(id)")
         if c.following == .following {
             kept.append(c)

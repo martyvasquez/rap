@@ -64,6 +64,10 @@ import RapSessionContract
     /// Asked to attach from the first event; its answer hasn't come.
     @ObservationIgnored private var askedFromStart = false
     @ObservationIgnored private var unsent = false
+    /// Events that arrived and aren't applied yet (`took`), and how long they're gathered for.
+    @ObservationIgnored private var pending: [SessionEvent] = []
+    @ObservationIgnored private var flushing: Task<Void, Never>?
+    @ObservationIgnored var batch: Duration = .milliseconds(30)
     @ObservationIgnored private var assembler = WireEventAssembler()
     @ObservationIgnored private var prompts: [String: ConversationItem] = [:]
 
@@ -103,6 +107,7 @@ import RapSessionContract
     /// held, so what's built is shown at once and only what was missed is sent. The Mac's
     /// answer decides (`took`): anything but a plain continuation starts over.
     func resume() {
+        flush()
         guard let lastSeq, launch != nil, following == .following, let link = mac?.link else { startOver(); return }
         askedFromStart = false
         unsent = false
@@ -124,18 +129,25 @@ import RapSessionContract
         if unsent { startOver() }
     }
 
-    func markGone() { following = .gone }
+    func markGone() {
+        flush()
+        following = .gone
+    }
 
     /// The link couldn't deliver some events. They can't be fetched, so the conversation is read
     /// again from the start. Not while that is already being asked for: a log that has lost
     /// its beginning answers with a gap for it (before the attach's own answer, which says
     /// `truncated`), and asking again would get the same.
     func gap() {
+        flush()
         if askedFromStart { return }
         startOver()
     }
 
     private func reset() {
+        flushing?.cancel()
+        flushing = nil
+        pending = []
         transcript = Transcript()
         assembler = WireEventAssembler()
         prompts = [:]
@@ -149,6 +161,7 @@ import RapSessionContract
 
     /// The Mac's answer to an attach: this one's own, or the link's when it reconnected.
     func took(_ r: AttachResult) {
+        flush()
         guard let d = try? WireDescriptor(data: r.descriptor) else {
             following = .failed("This Mac describes the conversation in a way this version of Rap can't read.")
             return
@@ -182,8 +195,34 @@ import RapSessionContract
 
     // MARK: Events
 
+    /// An event from the Mac. Taken in batches, a moment apart: a replay sends thousands
+    /// one after another, and applying each as it came meant a redraw of the transcript for
+    /// each (measured 2026-12-23: 2,000 events in 43 s). Together they're one change to
+    /// draw. Live, the wait is too short to see.
     func took(_ e: SessionEvent) {
+        pending.append(e)
+        guard flushing == nil else { return }
+        let wait = batch
+        flushing = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            self?.flush()
+        }
+    }
+
+    /// Applies what's waiting, in order. Before anything else is taken (an attach's answer,
+    /// a gap, leaving and coming back), so the order things arrived in is the order kept.
+    func flush() {
+        flushing?.cancel()
+        flushing = nil
+        guard !pending.isEmpty else { return }
+        let batch = pending
+        pending = []
+        for e in batch { apply(e) }
+    }
+
+    private func apply(_ e: SessionEvent) {
         lastSeq = e.seq
+        if e.seq % 2000 == 0 { mac?.trace?("event #\(e.seq) of \(id), \(transcript.items.count) items") }
         let event: WireEvent?
         do { event = try assembler.take(e.payload) } catch {
             skipped += 1

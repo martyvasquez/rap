@@ -7,12 +7,28 @@ import SwiftUI
 struct PhoneTranscriptView: View {
     @ObservedObject var transcript: Transcript
     let cwd: String
+    /// How many rows are drawn, counted from the end. A Mac keeps up to 20,000 entries of a
+    /// conversation for a device, which is thousands of rows: all of them at once took the
+    /// phone many seconds to lay out. The end is what's wanted; the rest is a tap away.
+    @State private var shown = PhoneTranscriptView.page
+
+    static let page = 120
 
     var body: some View {
+        let all = TranscriptRow.rows(transcript.items)
         // Not lazy, as on the Mac: a lazy stack estimates the heights of rows it hasn't built,
         // and following the end of a transcript that is still growing then jumps.
         VStack(alignment: .leading, spacing: 18) {
-            ForEach(TranscriptRow.rows(transcript.items)) { row in
+            if all.count > shown {
+                Button { shown += Self.page * 2 } label: {
+                    Text("Show earlier · \(all.count - shown) more").font(PhoneTheme.contentSmall)
+                        .foregroundStyle(PhoneTheme.accent)
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .background(PhoneTheme.field, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(all.suffix(shown)) { row in
                 switch row {
                 case .item(let item): ItemView(item: item, cwd: cwd).opacity(item.carried ? 0.45 : 1)
                 case .steps(let items): StepsView(items: items, cwd: cwd)
@@ -148,15 +164,13 @@ private struct StepsLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             RunningDot(tools: tools)
-            // The Mac's line is wider: here the summary gets two lines, and what follows it
-            // ("· 2 steps", "· failed") is never what's cut.
-            HStack(alignment: .lastTextBaseline, spacing: 0) {
-                Text(TranscriptWording.stepSummary(tools, cwd: cwd)).foregroundStyle(PhoneTheme.secondary)
-                    .lineLimit(open ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                Text(TranscriptWording.stepDetail(tools, waiting: false)).foregroundStyle(PhoneTheme.faint)
-                    .lineLimit(1).fixedSize().layoutPriority(1)
-            }
+            // The Mac's line is wider: here it gets two lines, and is cut in the middle when
+            // that isn't enough, so what follows the summary ("· 2 steps", "· failed") stays.
+            (Text(TranscriptWording.stepSummary(tools, cwd: cwd)).foregroundColor(PhoneTheme.secondary)
+             + Text(TranscriptWording.stepDetail(tools, waiting: false)).foregroundColor(PhoneTheme.faint))
+                .lineLimit(open ? nil : 2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())

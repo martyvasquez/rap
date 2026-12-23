@@ -560,6 +560,29 @@ away. One thing from its log: both subscriptions were saved again 10 s into a la
 because iOS says the iCloud account changed at most launches and the app forgot them each
 time. They're now forgotten only when the account's id is a different one.
 
+**A long transcript, 2026-12-23: measured, slow, fixed.** The link's agent measured the
+link's part of replaying the most a Mac keeps (20,000 entries, 11.4 MB): 0.8 s on Wi-Fi,
+about 2 s on cellular. The phone's own part was the unknown, and it was the problem. In the
+simulator, against the sample Mac with a 20,000-event transcript of 1,250 turns
+(`-RapSampleLong 20000`, some events in parts):
+
+| | First 2,000 events | All 20,000 |
+|---|---|---|
+| Before | 43 s | not waited for |
+| After | 0.08 s | **1.5 s**, twice |
+
+- **Why:** each event was applied as it came, and each was a redraw of a transcript drawn
+  whole. Now events are taken in batches 30 ms apart (`PhoneConversation.took` and
+  `flush`; whatever else arrives, an attach's answer or a gap, takes what's waiting
+  first), so a replay is a handful of changes to draw.
+- **And the transcript draws its last 120 rows**, with "Show earlier · n more" above them
+  adding 240 at a time. All 11,000 items at once is more than the phone should lay out,
+  and the end is what's wanted. This is new behaviour for the owner to see.
+- **The main thread** was never held longer than 0.29 s during the replay (a beat every
+  20 ms, in the Debug log).
+- **Not measured:** on a phone, which is slower than the simulator's Mac; memory; and
+  "Show earlier" under a finger, including where the scroll lands after it.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
