@@ -218,6 +218,12 @@ import UserNotifications
     private func sync() {
         guard let link else { return }
         macs = link.hosts.map { h in macs.first { $0.host === h } ?? PhoneMac(host: h) }
+        // A Mac that has said it doesn't run Rap (another app of the owner's on the same
+        // link) is hidden, and not worth a connection either: left alone, the link kept
+        // trying it at every launch. Its app has its own key, so it won't turn into a Rap.
+        for mac in macs where !mac.speaksRap && mac.host?.state != .idle && mac.host?.state != .stopped {
+            mac.host?.disconnect()
+        }
     }
 
     func cameToFront() {

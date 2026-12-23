@@ -97,6 +97,9 @@ final class LinkController: ObservableObject {
                                 log: { LinkController.log($0) })
             self.link = link
             self.service = service
+            // A request that starts or stops waiting is told to an away device now, not at
+            // the link's next look.
+            service.attentionChanged = { Task { await link.attentionChanged() } }
             statusTask = Task { [weak self] in
                 for await status in link.statuses { self?.took(status, from: link) }
             }

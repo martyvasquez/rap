@@ -530,6 +530,33 @@ import Testing
 
     // MARK: Attention (a notification on a device that isn't connected)
 
+    @Test func theLinkIsToldAtOnceWhenARequestStartsOrStopsWaiting() async throws {
+        var told = 0
+        service.attentionChanged = { told += 1 }
+        service.start()
+        defer { service.stop() }
+        conversation.post("push it")
+        await settle()
+        #expect(told == 0)
+        permission("r1", "Bash", ["command": "git push"])
+        await settle()
+        #expect(told == 1 && conversation.requests.count == 1)
+        // Answered on the Mac: told again, and nothing waits when the link asks.
+        conversation.respond(to: conversation.requests[0], .deny(message: "no"))
+        await settle()
+        #expect(told == 2)
+        #expect(await service.blocked().isEmpty)
+        // A conversation this Mac isn't offering to devices says nothing.
+        let other = Conversation(cwd: "/tmp/elsewhere", makeSession: { _, _ in fatalError() })
+        other.requests = [conversation.requests.first].compactMap { $0 }
+        NotificationCenter.default.post(name: Conversation.requestsChanged, object: other)
+        #expect(told == 2)
+        // Stopped: nothing is heard.
+        service.stop()
+        NotificationCenter.default.post(name: Conversation.requestsChanged, object: conversation)
+        #expect(told == 2)
+    }
+
     @Test func aWaitingConversationIsOfferedForAttentionAndAnsweredByALabel() async throws {
         #expect(await service.blocked().isEmpty)
         conversation.post("push it")

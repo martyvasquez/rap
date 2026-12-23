@@ -90,7 +90,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.6.0, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.7.0, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the
@@ -121,6 +121,9 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   and every choice. iCloud fixes a subscription's category, so buttons showed on every
   notification, including a question's and a plan's, where they could answer nothing. The
   attention's record says its conversation in the open (0.3.3), so the tap needs no lookup.
+  Rap tells the link the moment a request starts or stops waiting (rap-link 0.7.0,
+  `LinkHost.attentionChanged()`), so the notification goes out, or is withdrawn, without
+  waiting for the link's next look; that look still does the same if a call is missed.
   A device connected to this Mac at that moment isn't notified, since it
   shows the request itself (0.1.3); if every device is connected the attention is held and
   sent once one has gone. So after leaving the app on the phone with a request waiting, the

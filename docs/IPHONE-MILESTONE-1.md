@@ -535,6 +535,14 @@ Only the pin changed here, and the phone's Debug log now says how each connect w
 (`route=local` is the standing listener). Rap Debug opens one more UDP listener per
 approved device.
 
+**rap-link 0.7.0, 2026-12-23.** 0.6.0 passed on the phone at `bbb5e37`: 1.4 to 2.4 s from
+a cold start to connected on Wi-Fi, 1.8 s from a tap to the card with the app closed.
+With 0.7.0 the Mac tells the link the moment a hosted conversation's request starts or
+stops waiting (`Conversation.requestsChanged` → `LinkSessionService.attentionChanged` →
+`LinkHost.attentionChanged()`), so the notification is published or withdrawn at once and
+not at the link's next look, up to 3 s later; one test. On the phone, a Mac that has said it
+doesn't run Rap is disconnected as well as hidden: the link was trying it at every launch.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

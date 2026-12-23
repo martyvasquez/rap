@@ -47,7 +47,14 @@ final class Conversation: ObservableObject, Identifiable {
         set { transcript.items = newValue }
     }
     @Published internal(set) var phase: Phase = .idle
-    @Published internal(set) var requests: [Request] = []
+    @Published internal(set) var requests: [Request] = [] {
+        // Which requests wait changed (one arrived, was answered or cancelled): the link tells
+        // a device that's away at once (LinkSessionService), not at its next look.
+        didSet {
+            if requests.map(\.id) != oldValue.map(\.id) { NotificationCenter.default.post(name: Self.requestsChanged, object: self) }
+        }
+    }
+    static let requestsChanged = Notification.Name("Conversation.requestsChanged")
     @Published internal(set) var sessionID: String?
     /// The model in use (Claude Code's id for it).
     @Published internal(set) var model: String?

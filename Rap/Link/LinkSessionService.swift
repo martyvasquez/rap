@@ -86,11 +86,25 @@ final class LinkSessionService: SessionService, AttentionSource {
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
+    /// Called when what `blocked()` returns may have changed: a hosted conversation's request
+    /// arrived, was answered on the Mac, or was cancelled. The link then publishes or
+    /// withdraws the notification at once (rap-link 0.7.0, `LinkHost.attentionChanged`),
+    /// where it otherwise waits for its next look, up to 3 s. Set by LinkController.
+    var attentionChanged: (() -> Void)?
+    private var requestsObserver: (any NSObjectProtocol)?
+
     /// While the link is on: tells devices when the list changed (a conversation opened or
     /// closed, renamed, working, waiting), and lets go of conversations that closed.
     func start() {
         guard timer == nil else { return }
         listed = summaries()
+        requestsObserver = NotificationCenter.default.addObserver(forName: Conversation.requestsChanged, object: nil, queue: nil) { [weak self] note in
+            let changed = ObjectIdentifier(note.object as AnyObject)
+            MainActor.assumeIsolated {
+                guard let self, self.hosted().contains(where: { ObjectIdentifier($0.conversation) == changed }) else { return }
+                self.attentionChanged?()
+            }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkList() }
         }
@@ -100,6 +114,8 @@ final class LinkSessionService: SessionService, AttentionSource {
     func stop() {
         timer?.invalidate()
         timer = nil
+        if let requestsObserver { NotificationCenter.default.removeObserver(requestsObserver) }
+        requestsObserver = nil
         for f in followed.values { f.conversation.linkObserver = nil }
         followed = [:]
     }
