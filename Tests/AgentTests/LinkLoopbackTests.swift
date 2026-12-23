@@ -208,7 +208,7 @@ import Testing
         transport.feed(["type": "assistant", "uuid": "e", "message": ["id": "m", "content": [
             ["type": "tool_use", "id": "toolu_big", "name": "Write", "input": ["file_path": "/tmp/project/big.txt", "content": big]]]]])
         result()
-        #expect(await eventually { d.updates.contains(.turnEnded(error: nil)) })
+        #expect(await eventually { d.updates.contains { if case .turnEnded(nil, _) = $0 { true } else { false } } })
         let tool = d.updates.compactMap { if case .tool(let t) = $0 { t } else { nil } }.last
         #expect(tool?.name == "Write" && tool?.input["content"]?.string == big)
         #expect(d.seqs == Array(1...UInt64(d.seqs.count)) && d.gaps == 0 && d.undecodable == 0)
@@ -235,7 +235,7 @@ import Testing
         await settle()
 
         // The link redials and resumes from where the device was: no start-over, no gap, no repeat.
-        #expect(await eventually { d.updates.contains(.turnEnded(error: nil)) && d.mirror == Self.lines(conversation) })
+        #expect(await eventually { d.updates.contains { if case .turnEnded(nil, _) = $0 { true } else { false } } && d.mirror == Self.lines(conversation) })
         #expect(d.mirror == ["user | count |  | - | true", "assistant | One, two, three. |  | - | true"])
         #expect(d.seqs == Array(1...UInt64(d.seqs.count)) && d.seqs.count > before && d.gaps == 0 && d.undecodable == 0)
         let metrics = await d.client.metrics
@@ -280,6 +280,12 @@ import Testing
         await turn("and again", "Once more.", message: "m2")
         #expect(await eventually { Self.lines(mirror(d.events.dropFirst(held))) == Self.lines(conversation) })
         #expect(conversation.items.count == 4)
+        // Each turn's end comes with the time the Mac shows under it: the first from the
+        // transcript as it stood, the second as it happened.
+        let ends: [Int?] = d.events.dropFirst(held).compactMap {
+            if case .update(.turnEnded(nil, let s)) = $0.kind { .some(s) } else { nil }
+        }
+        #expect(ends == conversation.items.filter(\.endsTurn).map(\.turnDuration) && ends.allSatisfy { $0 != nil })
         let after = Array(d.seqs.dropFirst(d.seqs.lastIndex(of: 1) ?? 0))
         #expect(after == Array(1...UInt64(after.count)) && d.gaps == 0 && d.undecodable == 0)
         let metrics = await d.client.metrics

@@ -22,7 +22,9 @@ public enum WireUpdate: Sendable, Equatable {
     /// A prompt not sent from the host's own window. Version 1 sends how many images it had,
     /// not the images.
     case userPrompt(text: String, imageCount: Int)
-    case turnEnded(error: String?)
+    /// `seconds`: how long the turn took, when the host timed it (a turn that ran in the app;
+    /// not one read from history). Added after the first clients: absent from older hosts.
+    case turnEnded(error: String?, seconds: Int? = nil)
 
     // Output as it streams
     case messageStarted
@@ -136,7 +138,7 @@ extension WireUpdate: Codable {
         case "activity": self = .activity
         case "promptTakenUp": self = .promptTakenUp(id: try need(f.id, "id"))
         case "userPrompt": self = .userPrompt(text: try need(f.text, "text"), imageCount: f.count ?? 0)
-        case "turnEnded": self = .turnEnded(error: f.error)
+        case "turnEnded": self = .turnEnded(error: f.error, seconds: f.seconds.map { Int($0) })
         case "messageStarted": self = .messageStarted
         case "blockStarted":
             let kind: WireBlockKind = switch try need(f.block, "block") {
@@ -182,7 +184,7 @@ extension WireUpdate: Codable {
         case .activity: f = Flat(type: "activity")
         case .promptTakenUp(let id): f = Flat(type: "promptTakenUp", id: id)
         case .userPrompt(let text, let n): f = Flat(type: "userPrompt", text: text, count: n == 0 ? nil : n)
-        case .turnEnded(let error): f = Flat(type: "turnEnded", error: error)
+        case .turnEnded(let error, let seconds): f = Flat(type: "turnEnded", error: error, seconds: seconds.map(Double.init))
         case .messageStarted: f = Flat(type: "messageStarted")
         case .blockStarted(let id, let kind):
             f = Flat(type: "blockStarted", id: id)

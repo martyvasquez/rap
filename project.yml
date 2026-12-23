@@ -121,7 +121,8 @@ targets:
         excludes:
           - "LinkController.swift"
           - "LinkSettings.swift"
-      - path: Rap/ConversationView/ToolInfo.swift
+      # The transcript model, shared with the phone app (docs/IPHONE-MILESTONE-1.md).
+      - path: Rap/Transcript
       # The phone's logic (no screens, no iCloud), tested here against the Mac's own service.
       - path: RapPhone/Logic
     dependencies:
@@ -146,6 +147,8 @@ targets:
     platform: iOS
     sources:
       - path: RapPhone
+      # The transcript model, the Mac's own (docs/IPHONE-MILESTONE-1.md, decision 2).
+      - path: Rap/Transcript
     dependencies:
       - package: RapSessionContract
       - package: RapLink

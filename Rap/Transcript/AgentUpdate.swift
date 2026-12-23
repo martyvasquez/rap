@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// What an agent reports, in Rap's own terms (docs/PROVIDERS.md ▸ neutral
 /// events). Each provider's adapter translates its protocol into these
@@ -29,7 +29,7 @@ enum AgentUpdate {
     /// A prompt Rap sent was taken up (it's no longer waiting or queued).
     case promptTakenUp(id: String)
     /// A prompt not sent from this tab (history, or another client), as typed.
-    case userPrompt(text: String, images: [NSImage])
+    case userPrompt(text: String, images: [PlatformImage])
     /// The turn ended; `error` says why when it failed.
     case turnEnded(error: String?)
 
@@ -94,4 +94,41 @@ struct ToolCall {
 /// What a tool does, for any provider (ACP's kinds, plus subagent and plan).
 enum ToolKind: String {
     case read, edit, delete, move, search, execute, think, fetch, subagent, plan, other
+}
+
+typealias JSONObject = [String: Any]
+
+/// What the agent said when it started.
+struct AgentInfo {
+    var version: String?
+    var models: [Model]
+    var commands: [Command]
+    var permissionMode: String?
+    /// False when Remote Control can't work here (an organization's policy,
+    /// a login that isn't a claude.ai account).
+    var remoteControlAvailable = true
+    /// The user's Claude Code settings start Remote Control with every session.
+    var remoteControlAutoEnable = false
+    /// The reasoning effort in effect at the start, when the agent says.
+    var effort: String?
+
+    struct Model: Equatable {
+        var value: String
+        var name: String
+        var detail: String
+        /// Reasoning effort levels it takes (Codex's), least first; empty: none to choose.
+        var efforts: [String] = []
+        var defaultEffort: String?
+        /// The provider's default model.
+        var isDefault = false
+        /// The full id an alias stands for (Claude Code's `opus` is
+        /// `claude-opus-5-5`), which is what the session reports in use.
+        var resolved: String?
+    }
+
+    struct Command: Equatable {
+        var name: String
+        var detail: String
+        var argumentHint: String
+    }
 }

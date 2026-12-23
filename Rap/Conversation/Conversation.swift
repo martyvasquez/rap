@@ -38,7 +38,14 @@ final class Conversation: ObservableObject, Identifiable {
     /// The agent it runs on (docs/PROVIDERS.md); one per conversation.
     let provider: Provider
 
-    @Published internal(set) var items: [ConversationItem] = []
+    /// The transcript (Rap/Transcript/Transcript.swift, shared with the phone app). Its items
+    /// are read and published here as the conversation's own.
+    let transcript = Transcript()
+    private var transcriptChanges: AnyCancellable?
+    internal(set) var items: [ConversationItem] {
+        get { transcript.items }
+        set { transcript.items = newValue }
+    }
     @Published internal(set) var phase: Phase = .idle
     @Published internal(set) var requests: [Request] = []
     @Published internal(set) var sessionID: String?
@@ -97,7 +104,7 @@ final class Conversation: ObservableObject, Identifiable {
     /// An item to scroll into view (a quote's source).
     @Published var revealItemID: String?
 
-    let activity = TurnActivity()
+    var activity: TurnActivity { transcript.activity }
 
     /// What a device following this conversation over the link hears, as it
     /// happens (Rap/Link/LinkSessionService.swift). Nil, as it is unless the
@@ -147,15 +154,15 @@ final class Conversation: ObservableObject, Identifiable {
     // Turn bookkeeping (see ConversationUpdates.swift)
     /// Prompts Claude Code hasn't taken up yet (it queues them while busy).
     internal var waitingPrompts: Set<String> = []
-    internal var queuedItems: [String: ConversationItem] = [:]
+    internal var queuedItems: [String: ConversationItem] { transcript.queuedItems }
     internal var turnRunning = false
     internal var turnPrompt: String?
     internal var interrupted = false
     internal var resultCount = 0
-    /// Blocks streaming in, by the adapter's block id.
-    internal var streaming: [String: ConversationItem] = [:]
-    internal var tools: [String: ConversationItem] = [:]
-    internal var informational: [String: ConversationItem] = [:]
+    /// Blocks streaming in, and lines updated in place: the transcript's (for the link's
+    /// account of it, Rap/Link/TranscriptEvents.swift).
+    internal var streaming: [String: ConversationItem] { transcript.streaming }
+    internal var informational: [String: ConversationItem] { transcript.informational }
 
     init(id: UUID = UUID(), cwd: String, sessionID: String? = nil, pickedModel: String? = nil, effort: String? = nil, title: String? = nil,
          forkSource: ForkSource? = nil, handoff: Handoff? = nil, carried: [ConversationItem] = [], mode: String? = nil,
@@ -168,6 +175,8 @@ final class Conversation: ObservableObject, Identifiable {
         self.effort = effort
         self.title = title
         self.makeSession = makeSession ?? { cwd, launch in try await provider.makeSession(cwd: cwd, launch: launch) }
+        // Whoever observes the conversation hears of its transcript's items as before.
+        transcriptChanges = transcript.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         models = ModelCatalog.models(provider.id)
         // Until the agent says, the mode it will start in, from its own settings.
         if let d = provider.defaultMode(cwd: cwd) {
@@ -280,17 +289,10 @@ final class Conversation: ObservableObject, Identifiable {
         // The first prompt after a handoff carries the conversation before it.
         let sent = handoff?.prompt(text) ?? text
         handoff = nil
-        let item = ConversationItem(kind: .user, text: text)
-        item.images = images
-        items.append(item)
         let uuid = UUID().uuidString.lowercased()
-        if turnRunning {
-            // Claude is busy: Claude Code queues it.
-            item.queued = true
-            queuedItems[uuid] = item
-        } else {
-            beginTurn(prompt: uuid)
-        }
+        // Claude is busy: Claude Code queues it.
+        let item = transcript.addPrompt(text, images: images, queuedAs: turnRunning ? uuid : nil)
+        if !turnRunning { beginTurn(prompt: uuid) }
         turnRunning = true
         waitingPrompts.insert(uuid)
         phase = .working
@@ -642,14 +644,14 @@ final class Conversation: ObservableObject, Identifiable {
     // MARK: Helpers
 
     internal func append(_ kind: ConversationItem.Kind, _ text: String) {
-        items.append(ConversationItem(kind: kind, text: text))
+        transcript.append(kind, text)
         linkObserver?(.line(kind, text))
     }
 
     /// A turn ended (its result, an interrupt nobody answered, an exit).
     internal func endTurn(at date: Date, duration: Int?) {
         let stoppedByUser = interrupted
-        let turnStart = (items.lastIndex { $0.startsTurn } ?? -1) + 1
+        let turnStart = transcript.turnStart
         finishStreaming()
         markTurnEnd(at: date, duration: duration)
         turnRunning = false
@@ -668,24 +670,9 @@ final class Conversation: ObservableObject, Identifiable {
         }
     }
 
-    internal func markTurnEnd(at date: Date?, duration: Int?) {
-        let start = (items.lastIndex { $0.startsTurn } ?? -1) + 1
-        markTurnEnd(in: items[start...], at: date, duration: duration)
-    }
+    internal func markTurnEnd(at date: Date?, duration: Int?) { transcript.markTurnEnd(at: date, duration: duration) }
 
-    internal func markTurnEnd(in turn: ArraySlice<ConversationItem>, at date: Date?, duration: Int?) {
-        let replies = turn.filter { $0.kind == .assistant && !$0.text.isEmpty }
-        guard let last = replies.last else { return }
-        last.turnText = replies.map(\.text).joined(separator: "\n\n")
-        last.turnDuration = duration
-        last.finishedAt = date ?? last.date
-        last.endsTurn = true
-    }
-
-    internal func finishStreaming() {
-        for item in streaming.values where !item.finalized && item.kind != .tool { item.finalized = true }
-        streaming.removeAll()
-    }
+    internal func finishStreaming() { transcript.finishStreaming() }
 
     private static func png(_ image: NSImage) -> AgentImage? {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),

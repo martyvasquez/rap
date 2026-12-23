@@ -28,12 +28,12 @@ through iCloud while its app isn't connected; a notification may just open the a
 
 | Status | Rows |
 |---|---|
-| covered | 25 |
-| to add | 47 |
+| covered | 26 |
+| to add | 46 |
 | excluded | 6 |
 | all | 78 |
 
-Of the 47 to add, 27 are small, 18 medium and 2 large (images in a prompt, and seeing a
+Of the 46 to add, 26 are small, 18 medium and 2 large (images in a prompt, and seeing a
 terminal). The transcript's own screen is the one large row among the covered: the bytes
 cross, the screen is still to build.
 
@@ -72,7 +72,7 @@ of projects with no conversation open, of groups, of terminals, or of which tab 
 | 17 | It streams as the agent writes | covered | `blockStarted`, `blockDelta` (joined, up to 250 ms late), `reply`. | | small |
 | 18 | The working line: "Thinking… 12s · ↓ 1.2k tokens" | covered | `messageStarted`, `inputDelta`, `outputTokens`, `status`, and each event's time. | | small |
 | 19 | A restored or long conversation's history, and a turn in mid-stream when you arrive | covered | The attach's replay is built from the Mac's own items. | | small |
-| 20 | The time and how long the turn took, under its last reply | to add | `turnEnded` carries no duration. An optional `seconds` on it; the time is the event's own. | | small |
+| 20 | The time and how long the turn took, under its last reply | covered | `turnEnded` carries `seconds` (added 2026-12-22, optional), and its date is when the turn's last reply finished. | | small |
 | 21 | Items carried over from another agent, shown greyed | to add | They arrive as ordinary items. An optional `carried` flag on the events that make them. | | small |
 | 22 | Images in a prompt | to add | Only their count crosses. See row 37. | | medium |
 | 23 | Tool steps collapsed to one line; open one for each step, an Edit as − and + lines | covered | The `tool` event has the whole input (in parts if large). UI only. | | medium |

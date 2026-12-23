@@ -1,5 +1,13 @@
-import AppKit
 import Combine
+import Foundation
+#if os(macOS)
+import AppKit
+/// A prompt's image, as each platform holds one.
+typealias PlatformImage = NSImage
+#else
+import UIKit
+typealias PlatformImage = UIImage
+#endif
 
 /// One item in a conversation's transcript. (From Toasty's ClaudeItem.)
 final class ConversationItem: ObservableObject, Identifiable {
@@ -19,7 +27,7 @@ final class ConversationItem: ObservableObject, Identifiable {
     /// Markdown (assistant, thinking, notice) or plain text (user, error).
     @Published var text: String
     /// Images attached to a prompt.
-    var images: [NSImage] = []
+    var images: [PlatformImage] = []
     /// When it was written (from the transcript, for a resumed session).
     var date: Date?
     /// The last reply of a turn: it shows the turn's time.

@@ -191,7 +191,9 @@ import Testing
         #expect(all.contains(.promptTakenUp(id: p.id)))
         // The two pieces it streamed in are one entry.
         #expect(all.compactMap { if case .blockDelta(_, let t) = $0 { t } else { nil } } == ["All 227 pass."])
-        #expect(all.contains(.turnEnded(error: nil)))
+        // The turn's end carries the time the Mac shows under it.
+        let ends: [Int?] = all.compactMap { if case .turnEnded(nil, let s) = $0 { .some(s) } else { nil } }
+        #expect(ends.count == 1 && ends[0] != nil && ends[0] == conversation.items.last?.turnDuration)
         // Each state is the whole of it (phase, title, model, mode), sent when any of them changes.
         let states = try events(log).compactMap { if case .state(let s) = $0.kind { s } else { nil } }
         var phases: [WirePhase] = []

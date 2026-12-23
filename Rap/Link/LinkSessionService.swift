@@ -331,6 +331,9 @@ final class LinkSessionService: SessionService, AttentionSource {
                 // Claude Code's comes with every piece it streams, and says something only
                 // when no turn is running (one Rap didn't start): this is heard before it's applied.
                 return
+            case .turnEnded(let error):
+                // With the turn's time, as the Mac will mark it (heard before it's applied).
+                append(WireEvent(.update(.turnEnded(error: error, seconds: f.conversation.turnSeconds))), to: f)
             default:
                 append(WireEvent(.update(u.wire)), to: f)
             }

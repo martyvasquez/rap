@@ -67,6 +67,9 @@ No behaviour changes: nothing in the app calls this yet.
   "reject always" (an ACP agent's). A client built before 2026-12-22 can't read such a
   request's event, nor attach to a conversation while one waits. The one client there is,
   the MacLink test app, is rebuilt with the contract.
+- **A field added to an existing update is optional**, and needs no new version: an older
+  client ignores it and an older host's reads as absent. `turnEnded` gained `seconds` this
+  way (2026-12-22): how long the turn took, as the Mac shows under its last reply.
 - **JSON as JSON**, not bytes inside bytes: smaller, and readable in a log.
 - **Large events.** The link refuses a frame over 64 KiB and an event rides in one as base64,
   so about 47 KB is the most one event can be. A Write's input is a whole file. An event over

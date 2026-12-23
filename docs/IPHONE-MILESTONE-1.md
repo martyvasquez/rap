@@ -286,6 +286,27 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
   iCloud, QUIC or the Keychain from this app, so finding the Mac and connecting to it are
   untried.
 
+**Step B, 2026-12-22: done on the Mac; Rap Debug not yet used on it by the owner.**
+
+- **`Rap/Transcript/`** holds the shared sources, compiled into Rap, RapTests and RapPhone:
+  `Transcript` (new), `ConversationItem` with the turn's activity counter, `AgentUpdate`
+  with `ToolCall`, `ToolKind`, `AgentInfo` and `JSONObject`, `ToolInfo`, and `UpdateWire`
+  (updates to the contract's form and back, out of `SessionWire.swift`). A prompt's image
+  is `PlatformImage`: `NSImage` on the Mac, `UIImage` on the phone.
+- **The split is narrower than first written.** `Transcript` has the items and what builds
+  them: 12 of the 26 updates (output streaming and settled, tools and results, lines
+  updated in place), plus prompts added and taken up, lines, where a turn's last reply is
+  marked, and settling a replayed history. Whether a turn is running, what it's waiting
+  on and when it ends stay in `Conversation`, because they're tied to the agent's process;
+  the phone gets those from `state` events and the turn's end, not by running them.
+- **`Conversation` owns a `Transcript`** and still publishes `items` as its own, so no view
+  changed. `TranscriptEvents.swift` stayed where it was: it reads through `Conversation`.
+- **`turnEnded` carries `seconds`** on the wire (optional; an older host's reads as none):
+  as a turn ends, and for each turn of the transcript a device starts with, with the time
+  its last reply finished as the event's date.
+- **No test was changed to make it pass**, except three that matched `turnEnded(error: nil)`
+  exactly and now find the seconds there.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

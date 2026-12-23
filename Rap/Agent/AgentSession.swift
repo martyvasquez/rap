@@ -60,7 +60,6 @@ enum AgentSessions {
     }
 }
 
-typealias JSONObject = [String: Any]
 
 /// How an agent starts: a new session, a resumed one, or a fork of one.
 struct AgentLaunch: Equatable {
@@ -78,41 +77,6 @@ enum AgentEvent {
     case permissionCancelled(id: String)
     /// The agent's process ended. `error` is nil when it was asked to stop.
     case exited(status: Int32, error: String?)
-}
-
-/// What the agent said when it started.
-struct AgentInfo {
-    var version: String?
-    var models: [Model]
-    var commands: [Command]
-    var permissionMode: String?
-    /// False when Remote Control can't work here (an organization's policy,
-    /// a login that isn't a claude.ai account).
-    var remoteControlAvailable = true
-    /// The user's Claude Code settings start Remote Control with every session.
-    var remoteControlAutoEnable = false
-    /// The reasoning effort in effect at the start, when the agent says.
-    var effort: String?
-
-    struct Model: Equatable {
-        var value: String
-        var name: String
-        var detail: String
-        /// Reasoning effort levels it takes (Codex's), least first; empty: none to choose.
-        var efforts: [String] = []
-        var defaultEffort: String?
-        /// The provider's default model.
-        var isDefault = false
-        /// The full id an alias stands for (Claude Code's `opus` is
-        /// `claude-opus-5-5`), which is what the session reports in use.
-        var resolved: String?
-    }
-
-    struct Command: Equatable {
-        var name: String
-        var detail: String
-        var argumentHint: String
-    }
 }
 
 struct AgentImage {

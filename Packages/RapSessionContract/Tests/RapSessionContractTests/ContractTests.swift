@@ -77,6 +77,10 @@ import Testing
         #expect(String(decoding: data, as: UTF8.self) == #"{"kind":{"update":{"id":"0","text":"Hi","type":"blockDelta"}}}"#)
         let ended = try SessionContract.encode(WireUpdate.turnEnded(error: nil))
         #expect(String(decoding: ended, as: UTF8.self) == #"{"type":"turnEnded"}"#)
+        // The turn's time, added later: an older host's has none, and reads as none.
+        let timed = try SessionContract.encode(WireUpdate.turnEnded(error: nil, seconds: 134))
+        #expect(try SessionContract.decode(WireUpdate.self, from: timed) == .turnEnded(error: nil, seconds: 134))
+        #expect(try SessionContract.decode(WireUpdate.self, from: ended) == .turnEnded(error: nil, seconds: nil))
     }
 
     @Test func anUnknownEventOrUpdateIsRefusedNotMisread() {

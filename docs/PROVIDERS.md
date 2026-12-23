@@ -529,7 +529,7 @@ does it speak ACP? If so it's a descriptor and a gate, not an adapter.
 - `Provider` (`Rap/Agent/Provider.swift`): id, names, capabilities,
   modes, `makeSession`, `history`. `ClaudeProvider` was the only one then
   (section 0 has them all).
-- `AgentUpdate` (`Rap/Agent/AgentUpdate.swift`): what an agent reports, in
+- `AgentUpdate` (`Rap/Transcript/AgentUpdate.swift`): what an agent reports, in
   Rap's terms. `Conversation` reads only these
   (`ConversationUpdates.swift`), live and from history.
 - `ClaudeTranslator`: Claude Code's messages as updates, with the
