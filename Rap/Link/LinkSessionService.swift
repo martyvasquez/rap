@@ -159,7 +159,7 @@ final class LinkSessionService: SessionService, AttentionSource {
         let c = h.conversation
         var d = WireDescriptor(launch: launch, summary: summary(h), state: c.wireState,
                                requests: c.requests.map { wire($0, in: c) },
-                               models: c.wireModels, modes: c.wireModes)
+                               models: c.wireModels, modes: c.wireModes, cwd: c.cwd)
         do {
             var data = try d.data()
             if data.count > SessionContract.maxPayloadBytes {

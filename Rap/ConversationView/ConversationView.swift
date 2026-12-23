@@ -226,17 +226,10 @@ private struct StatusLine: View {
             if conversation.phase == .starting { return "Starting \(conversation.provider.productName)…" }
             if conversation.needsInput { return "Waiting for you" }
             if let s = conversation.status { return s }
-            switch activity.step {
-            case .thinking: return "Thinking…"
-            case .writing: return "Writing…"
-            case .working: return "Working…"
-            }
+            return TranscriptWording.working(activity.step)
         }
 
-        private var tokens: String {
-            let t = activity.outputTokens
-            return t < 1000 ? "\(t) tokens" : String(format: "%.1fk tokens", Double(t) / 1000)
-        }
+        private var tokens: String { TranscriptWording.tokens(activity.outputTokens) }
     }
 }
 

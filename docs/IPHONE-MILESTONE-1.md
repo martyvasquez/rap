@@ -333,6 +333,39 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
   - a turn that ended while another prompt waited in the queue shows no time on the Mac
     live, but does after a replay on the phone (without a duration).
 
+**Step D, 2026-12-22: the transcript screen, seen in the simulator only.**
+
+- **Begun from the Mac's Monospace look** (the owner's call): the Mac's "Ink" colours, dark
+  only, SF Mono for the conversation and the system's type for the app's own controls. Sizes
+  follow the phone's text size setting; content is one step above the Mac's 13 pt. Pictures:
+  `docs/design/iphone-transcript.png` and `iphone-transcript-working.png`.
+- **`RapPhone/Views/`**: `ConversationScreen` (follows the conversation while it's up, stays
+  at the end as it grows, says when the Mac can't be reached or closed it),
+  `PhoneTranscriptView` (the prompt row with its blue ❯, queued prompts dashed, steps
+  collapsed to one line and opened by a tap, thinking, replies, lines, the turn's time),
+  `PhoneMarkdownView` (headings, lists, inline code, bold, links, code in a well, tables
+  as columns, quotes, rules) and the working line ("✻ Writing… · 4s · ↓ 1.4k tokens").
+  The list opens a conversation by a tap and has the same colours.
+- **Shared with the Mac, so the two read the same:** the Markdown block parser
+  (`MarkdownParser.swift`), how items become rows (`TranscriptRow`), and the words (a step
+  line, a turn's time, the working line: `TranscriptWording`). The Mac's views now call
+  these; they draw as before.
+- **Two optional fields on the wire, for this screen:** the descriptor's `cwd` (a tool's
+  files are shown relative to it, as on the Mac) and the state's `turnStarted` (for the
+  seconds on the working line).
+- **The sample Mac** (Debug, `-RapSampleMac YES`, with `-RapOpenFirst YES` to open the first
+  conversation) now has one conversation to follow: a written transcript with every kind
+  of item, then a turn every few seconds that streams.
+- **Not there yet, or different from the Mac:**
+  - a step line doesn't say "waiting for you" (the request doesn't name its tool call on
+    the wire); the working line does;
+  - a prompt's quoted passages show as typed, not as cards; its images don't show;
+  - text is selected a block at a time (the system's), not across blocks;
+  - a step's file can't be opened; tapping a step only opens and closes it;
+  - no app icon, and nothing for the iPad.
+- **Not measured:** a very long transcript. Every row is built, as on the Mac; on a phone
+  that may need to change.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

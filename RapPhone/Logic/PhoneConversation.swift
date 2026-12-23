@@ -38,6 +38,10 @@ import RapSessionContract
     private(set) var mode = ""
     private(set) var models: [WireModel] = []
     private(set) var modes: [WireMode] = []
+    /// When the running turn started; nil when none runs (or the Mac is too old to say).
+    private(set) var turnStarted: Date?
+    /// The conversation's folder on the Mac: a tool's files are shown relative to it.
+    private(set) var cwd = ""
     /// Requests waiting, oldest first. One with no choices can only be answered on the Mac.
     private(set) var requests: [WirePermission] = []
     /// A transient line ("Compacting conversation…").
@@ -146,6 +150,7 @@ import RapSessionContract
         launch = d.launch
         following = .following
         summary = d.summary
+        cwd = d.cwd ?? ""
         take(d.state)
         models = d.models
         modes = d.modes
@@ -193,6 +198,7 @@ import RapSessionContract
         title = s.title
         model = s.model
         mode = s.mode
+        turnStarted = s.turnStarted.map { Date(timeIntervalSince1970: $0) }
         if let m = s.models { models = m }
         if let m = s.modes { modes = m }
         // Nothing waits in a queue when no turn runs (an interrupt cancels queued prompts).
@@ -206,6 +212,8 @@ import RapSessionContract
             transcript.finishStreaming()
             status = nil
             transcript.markTurnEnd(at: date.map { Date(timeIntervalSince1970: $0) }, duration: seconds)
+            // The next turn (a queued prompt's) counts from nothing, as the Mac's does.
+            transcript.activity.reset()
         case .userPrompt(let text, _):
             transcript.addPrompt(text)
         case .promptTakenUp(let id):

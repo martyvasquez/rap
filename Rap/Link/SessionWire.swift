@@ -23,7 +23,8 @@ extension Conversation {
     /// How it stands, apart from its transcript. Before the agent says which model it's on:
     /// the one this tab will start with (chosen here, else the list's default).
     var wireState: WireState {
-        WireState(phase: phase.wire, title: displayTitle, model: model ?? currentModel?.value ?? pickedModel, mode: permissionMode)
+        WireState(phase: phase.wire, title: displayTitle, model: model ?? currentModel?.value ?? pickedModel, mode: permissionMode,
+                  turnStarted: turnStarted?.timeIntervalSince1970)
     }
 
     /// The models and modes a device may choose: the ones this conversation's own menus offer.

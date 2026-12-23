@@ -66,10 +66,13 @@ public struct WireState: Codable, Sendable, Equatable {
     /// the keys ignores them.)
     public var models: [WireModel]?
     public var modes: [WireMode]?
+    /// When the running turn started, in seconds since 1970, for "working for 23s". Nil when
+    /// no turn runs. (Added 2026-12-22; absent from older hosts.)
+    public var turnStarted: Double?
     public init(phase: WirePhase, title: String, model: String?, mode: String,
-                models: [WireModel]? = nil, modes: [WireMode]? = nil) {
+                models: [WireModel]? = nil, modes: [WireMode]? = nil, turnStarted: Double? = nil) {
         self.phase = phase; self.title = title; self.model = model; self.mode = mode
-        self.models = models; self.modes = modes
+        self.models = models; self.modes = modes; self.turnStarted = turnStarted
     }
 }
 

@@ -171,7 +171,10 @@ import Testing
         c.apply(.session(id: "s", model: "claude-opus-5-5", mode: "plan"), live: true)
         c.apply(.title("Fix the build"), live: true)
         c.apply(.activity, live: true)
-        #expect(c.wireState == WireState(phase: .working, title: "Fix the build", model: "claude-opus-5-5", mode: "plan"))
+        // A running turn says when it started, for a device's "working for 23s".
+        #expect(c.turnStarted != nil)
+        #expect(c.wireState == WireState(phase: .working, title: "Fix the build", model: "claude-opus-5-5", mode: "plan",
+                                         turnStarted: c.turnStarted?.timeIntervalSince1970))
     }
 }
 

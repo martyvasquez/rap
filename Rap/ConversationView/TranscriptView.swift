@@ -6,34 +6,6 @@ import SwiftUI
 struct TranscriptView: View {
     @ObservedObject var conversation: Conversation
 
-    /// Rows: consecutive tool calls (and the thinking between them) are one step line.
-    enum Row: Identifiable {
-        case item(ConversationItem)
-        case steps([ConversationItem])
-
-        var id: String {
-            switch self {
-            case .item(let i): i.id
-            case .steps(let items): "steps-" + (items.first?.id ?? "")
-            }
-        }
-    }
-
-    static func rows(_ items: [ConversationItem]) -> [Row] {
-        var rows: [Row] = []
-        var steps: [ConversationItem] = []
-        func flush() { if !steps.isEmpty { rows.append(.steps(steps)); steps = [] } }
-        for item in items {
-            switch item.kind {
-            case .tool: steps.append(item)
-            case .thinking: if steps.isEmpty { rows.append(.item(item)) } else { steps.append(item) }
-            default: flush(); rows.append(.item(item))
-            }
-        }
-        flush()
-        return rows
-    }
-
     var body: some View {
         // Not lazy: a LazyVStack estimates the heights of rows it hasn't
         // built, and on sending a prompt its estimate jumped (by about the
@@ -42,7 +14,7 @@ struct TranscriptView: View {
         // Laying out every row costs little: the history read is capped
         // (this session's last 1,500 entries, 228 items, drew in 350 ms).
         VStack(alignment: .leading, spacing: 18) {
-            ForEach(Self.rows(conversation.items)) { row in
+            ForEach(TranscriptRow.rows(conversation.items)) { row in
                 switch row {
                 case .item(let item): ItemView(item: item, conversation: conversation).opacity(item.carried ? 0.45 : 1)
                 case .steps(let items): StepsView(items: items, conversation: conversation).opacity(items.first?.carried == true ? 0.45 : 1)
@@ -226,20 +198,7 @@ private struct ReplyView: View {
         return list
     }
 
-    private var timeLine: String? {
-        var parts: [String] = []
-        if let d = item.finishedAt ?? item.date {
-            parts.append(Date().timeIntervalSince(d) < 60 ? "just now" : Self.relative.localizedString(for: d, relativeTo: Date()))
-        }
-        if let s = item.turnDuration { parts.append(s < 60 ? "\(s)s" : "\(s / 60)m \(s % 60)s") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    static let relative: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .full
-        return f
-    }()
+    private var timeLine: String? { TranscriptWording.turnTime(item) }
 }
 
 private struct ThinkingView: View {
@@ -276,7 +235,6 @@ private struct StepsView: View {
         return tools.contains { ids.contains($0.id) }
     }
     private var running: Bool { tools.contains { !$0.finalized } }
-    private var failed: Bool { tools.contains { $0.resultIsError } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -300,20 +258,8 @@ private struct StepsView: View {
         }
     }
 
-    private var summary: String {
-        let lines = tools.map { ToolInfo.line($0.toolName, $0.input, cwd: conversation.cwd) }
-        guard let first = lines.first else { return "Thinking" }
-        if lines.count == 1 { return first }
-        return first + ", " + (lines.count == 2 ? lines[1] : "+\(lines.count - 1) more")
-    }
-
-    private var detail: String {
-        if waiting { return " · waiting for you" }
-        var parts: [String] = []
-        if tools.count > 1 { parts.append("\(tools.count) steps") }
-        if failed { parts.append(tools.count > 1 ? "some failed" : "failed") }
-        return parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")
-    }
+    private var summary: String { TranscriptWording.stepSummary(tools, cwd: conversation.cwd) }
+    private var detail: String { TranscriptWording.stepDetail(tools, waiting: waiting) }
 }
 
 private struct StepView: View {

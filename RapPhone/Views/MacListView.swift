@@ -2,22 +2,45 @@ import RapLinkDiscovery
 import RapSessionContract
 import SwiftUI
 
-/// The first screen: every conversation on the owner's Macs, by project. Plain system
-/// controls for now; the phone's look is the owner's to decide (docs/IPHONE-MILESTONE-1.md).
+/// The first screen: every conversation on the owner's Macs, by project. Tapping one follows
+/// it (ConversationScreen). The Mac's colours, with the system's controls and type for what
+/// is the app's own and not the conversation's (PLAN.md ▸ Typography).
 struct MacListView: View {
     @Environment(PhoneModel.self) private var model
+    @State private var path: [Route] = []
+
+    /// A conversation to show: which Mac's, and which.
+    struct Route: Hashable {
+        var mac: String
+        var session: String
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 ForEach(model.shown) { mac in
                     MacSections(mac: mac, named: model.shown.count > 1)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PhoneTheme.page)
             .overlay { if model.shown.isEmpty { empty } }
             .refreshable { await model.refresh() }
             .navigationTitle("Rap")
+            .toolbarBackground(PhoneTheme.chrome, for: .navigationBar)
+            .navigationDestination(for: Route.self) { route in
+                if let mac = model.macs.first(where: { $0.id == route.mac }) {
+                    ConversationScreen(mac: mac, id: route.session)
+                }
+            }
         }
+        .tint(PhoneTheme.accent)
+        .preferredColorScheme(.dark)
+#if DEBUG
+        .onChange(of: model.shown.first?.sessions.conversations.first?.id) { _, first in
+            if SampleMac.openFirst, path.isEmpty, let first, let mac = model.shown.first { path = [Route(mac: mac.id, session: first)] }
+        }
+#endif
     }
 
     @ViewBuilder private var empty: some View {
@@ -43,17 +66,27 @@ private struct MacSections: View {
         if let trouble = mac.trouble {
             Section {
                 Label(trouble, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
+                    .listRowBackground(PhoneTheme.field)
             } header: { Text(mac.name) }
         } else if let problem = mac.sessions.problem {
-            Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) } header: { Text(mac.name) }
+            Section {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    .listRowBackground(PhoneTheme.field)
+            } header: { Text(mac.name) }
         } else if mac.sessions.listed, mac.sessions.conversations.isEmpty {
-            Section { Text("No conversations open").foregroundStyle(.secondary) } header: { Text(mac.name) }
+            Section { Text("No conversations open").foregroundStyle(.secondary).listRowBackground(PhoneTheme.field) } header: { Text(mac.name) }
         }
         ForEach(mac.sessions.projects) { project in
             Section {
-                ForEach(project.conversations) { ConversationRow(summary: $0) }
+                ForEach(project.conversations) { summary in
+                    NavigationLink(value: MacListView.Route(mac: mac.id, session: summary.id)) {
+                        ConversationRow(summary: summary)
+                    }
+                    .listRowBackground(PhoneTheme.field)
+                }
             } header: {
                 Text(named ? "\(mac.name) · \(project.name)" : project.name)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(PhoneTheme.secondary).textCase(nil)
             }
             // A list from before the connection was lost is shown, dimmed.
             .opacity(mac.trouble == nil ? 1 : 0.5)
@@ -67,12 +100,14 @@ private struct ConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(summary.title).lineLimit(2)
-                Text("\(summary.agentName) · \(summary.folder)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(summary.title).foregroundStyle(PhoneTheme.text).lineLimit(2)
+                // Code-like text in a control: SF Mono, small.
+                Text("\(summary.agentName) · \(summary.folder)").font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(PhoneTheme.faint).lineLimit(1)
             }
             Spacer(minLength: 0)
             if summary.waiting {
-                Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(PhoneTheme.attention)
             } else if summary.phase == .working {
                 ProgressView().accessibilityLabel("Working")
             }

@@ -49,10 +49,13 @@ public struct WireDescriptor: Codable, Sendable, Equatable {
     /// `state` event with `models` or `modes` replaces that list.
     public var models: [WireModel]
     public var modes: [WireMode]
+    /// The conversation's working directory on the host, so a client can show a tool's files
+    /// relative to it, as the host does. (Added 2026-12-22; absent from older hosts.)
+    public var cwd: String?
     public init(launch: String, summary: WireSummary, state: WireState, requests: [WirePermission],
-                models: [WireModel], modes: [WireMode]) {
+                models: [WireModel], modes: [WireMode], cwd: String? = nil) {
         self.launch = launch; self.summary = summary; self.state = state; self.requests = requests
-        self.models = models; self.modes = modes
+        self.models = models; self.modes = modes; self.cwd = cwd
     }
 
     public init(data: Data) throws { self = try SessionContract.decode(WireDescriptor.self, from: data) }
