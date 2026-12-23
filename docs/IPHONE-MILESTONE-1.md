@@ -521,6 +521,13 @@ destination now has the route's identity, so B is a new screen. Seen in the simu
 (`-RapSampleSwitch YES`). 0.4.1 judges a connection on return to the front before telling
 the Mac the phone is back (2.2 s saved after a suspension); nothing but the pin here.
 
+**rap-link 0.5.0, 2026-12-23.** The `.id(route)` fix passed on the phone at `c93c76a`. With
+0.5.0 the link no longer reattaches, by itself at launch, the conversations that were open
+when the app last ran: the Mac was replaying transcripts to a phone that wasn't showing
+them, and it was the redundant first attach after a relaunch. Only the pin changed here:
+the phone always attaches with an explicit position. `MacSessions` still detaches an
+attach nobody here opened, which an older link can make.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
