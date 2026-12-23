@@ -49,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeSetup.checkAtLaunch()
         Updater.shared.start()
         #if DEBUG
+        // Reachable from the owner's other devices, if Settings ▸ Devices is on (off by default).
+        LinkController.shared.startIfEnabled()
+        #endif
+        #if DEBUG
         // For screenshots without driving the UI: -RapDebugOpen switcher|git|diff|activity
         switch UserDefaults.standard.string(forKey: "RapDebugOpen") {
         case "switcher":
@@ -401,6 +405,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         guard launched else { return }
         store.save()
+        // Devices following along are told Rap is going, before their agents stop.
+        LinkController.shared.stopForQuit()
         // Claude Code first, all at once (close input, then signals), so
         // quitting waits at most a few seconds however many tabs there are.
         let panes = store.projects.flatMap(\.tabs).flatMap(\.panes)

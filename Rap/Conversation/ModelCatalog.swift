@@ -25,6 +25,11 @@ enum ModelCatalog {
     @discardableResult
     static func remember(_ fresh: [AgentInfo.Model], for provider: String) -> [AgentInfo.Model] {
         guard !fresh.isEmpty else { return fresh }
+        #if DEBUG
+        // A stand-in `claude` (DebugPerf.swift) lists one model, "fake". Kept, it was every
+        // restored conversation's menu, and what a device was offered, until a real one started.
+        if provider == "claude", UserDefaults.standard.string(forKey: "RapDebugClaudePath") != nil { return fresh }
+        #endif
         let before = Dictionary(models(provider).map { ($0.value, $0.defaultEffort) }, uniquingKeysWith: { a, _ in a })
         let models = fresh.map { m in
             guard m.defaultEffort == nil, let kept = before[m.value] ?? nil, m.efforts.contains(kept) else { return m }

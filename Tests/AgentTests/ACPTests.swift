@@ -123,6 +123,29 @@ import Testing
         #expect(((answer?["result"] as? JSONObject)?["outcome"] as? JSONObject)?["optionId"] as? String == "deny")
     }
 
+    @Test func anOptionsKindIsWhatTheAgentSaidAndOneRapDoesNotKnowIsNotAnApproval() async throws {
+        let c = conversation()
+        c.startIfNeeded()
+        await settle()
+        c.post("run it")
+        await settle()
+        // Grok's four, in its order, and one of a kind ACP doesn't have.
+        transport.feed(["jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": [
+            "sessionId": "s1", "toolCall": ["toolCallId": "t1", "kind": "execute", "title": "rm -rf build"],
+            "options": [["optionId": "always-allow", "name": "Yes, and don't ask again for bash commands", "kind": "allow_always"],
+                        ["optionId": "allow-once", "name": "Yes, proceed", "kind": "allow_once"],
+                        ["optionId": "reject-once", "name": "No, and tell Grok what to do differently", "kind": "reject_once"],
+                        ["optionId": "reject-always", "name": "No, and don't ask again for this command", "kind": "reject_always"],
+                        ["optionId": "later", "name": "Ask me later", "kind": "defer"], ["optionId": "bare", "name": "Bare"]]]])
+        await settle()
+        let p = try #require(c.requests.first).permission
+        #expect(p.choices.map(\.kind) == [.allowAlways, .allowOnce, .rejectOnce, .rejectAlways, .other, .other])
+        // A device's quick answers: allow once and refuse once, by what they mean.
+        let answers = RemoteAnswer.answers(to: p, autoModeOffered: false, projectName: "rap")
+        let quick = RemoteAnswer.quick(answers, to: p)
+        #expect(quick.approve.map { answers[$0].choice.id } == "allow-once" && quick.deny.map { answers[$0].choice.id } == "reject-once")
+    }
+
     @Test func modeAndLevelAreConfigOptions() async throws {
         let c = conversation()
         c.startIfNeeded()

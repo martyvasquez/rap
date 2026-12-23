@@ -273,9 +273,13 @@ final class ACPSession: AgentSession {
         let choices: [PermissionChoice] = (params["options"] as? [JSONObject] ?? []).compactMap { o in
             guard let optionID = o["optionId"] as? String else { return nil }
             let k: PermissionChoice.Kind = switch o["kind"] as? String {
+            case "allow_once": .allowOnce
             case "allow_always": .allowAlways
-            case "reject_once", "reject_always": .rejectOnce
-            default: .allowOnce
+            case "reject_once": .rejectOnce
+            case "reject_always": .rejectAlways
+            // A kind ACP doesn't have yet: offered by its name, not taken for "allow once"
+            // (which ⏎ on the card and a notification's quick Approve would then pick).
+            default: .other
             }
             return PermissionChoice(id: optionID, label: o["name"] as? String ?? optionID, kind: k)
         }

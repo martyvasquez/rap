@@ -194,11 +194,12 @@ final class Project: ObservableObject, Identifiable {
     /// A new conversation (not a restored one or a fork) starts Claude Code
     /// right away, so its model menu and commands are there before the
     /// first prompt.
-    func openConversation(in tab: Tab, pane: Pane? = nil, sessionID: String? = nil, model: String? = nil, effort: String? = nil,
+    func openConversation(in tab: Tab, pane: Pane? = nil, id: UUID? = nil, sessionID: String? = nil, model: String? = nil,
+                          effort: String? = nil,
                           title: String? = nil, fork: Conversation.ForkSource? = nil, handoff: Handoff? = nil,
                           carried: [ConversationItem] = [], mode: String? = nil, provider: Provider = Providers.claude,
                           restoring: Bool = false) {
-        let conversation = Conversation(cwd: path, sessionID: sessionID, pickedModel: model, effort: effort, title: title,
+        let conversation = Conversation(id: id ?? UUID(), cwd: path, sessionID: sessionID, pickedModel: model, effort: effort, title: title,
                                         forkSource: sessionID == nil ? fork : nil, handoff: sessionID == nil ? handoff : nil,
                                         carried: carried, mode: mode, provider: provider)
         setContent(.conversation(conversation), of: pane ?? tab.activePane, in: tab)
@@ -473,6 +474,9 @@ final class Project: ObservableObject, Identifiable {
     struct SavedTab: Codable {
         var kind: String
         var directory: String?
+        /// A conversation's own id, the same across launches: a device on the link follows
+        /// it by this (docs/LINK.md). Absent in saves from before; it gets one then.
+        var conversationID: UUID?
         /// A conversation resumes its agent's session.
         var sessionID: String?
         /// Which agent (docs/PROVIDERS.md); absent in saves from before
@@ -516,7 +520,7 @@ final class Project: ObservableObject, Identifiable {
         case .new, .diff: SavedTab(kind: "new")
         case .terminal(let s): SavedTab(kind: "terminal", directory: s.directory, name: pane.customName)
         case .conversation(let c):
-            SavedTab(kind: "conversation", sessionID: c.sessionID, provider: c.provider.id, effort: c.effort,
+            SavedTab(kind: "conversation", conversationID: c.id, sessionID: c.sessionID, provider: c.provider.id, effort: c.effort,
                      mode: c.chosenMode, handoffSource: c.handoff?.source, handoffContext: c.handoff?.context,
                      model: c.pickedModel, title: c.title,
                      forkFrom: c.forkSource?.sessionID, forkAt: c.forkSource?.entryUUID, forkTitle: c.forkSource?.title)
@@ -547,6 +551,18 @@ final class Project: ObservableObject, Identifiable {
         return s
     }
 
+    /// A saved conversation's id, unless a conversation restored before it has it (a state
+    /// file put together by hand): two can't share one.
+    private static var restoredIDs: Set<UUID> = []
+    private static func restoredID(_ saved: UUID?) -> UUID? {
+        guard let saved, restoredIDs.insert(saved).inserted else {
+            // It gets a new one: written now, so it's the same next time whatever happens.
+            ProjectStore.shared.setNeedsSave()
+            return nil
+        }
+        return saved
+    }
+
     /// Sets a restored pane's content.
     private func restore(_ s: SavedTab, into pane: Pane, of tab: Tab) {
         pane.customName = s.name
@@ -556,7 +572,7 @@ final class Project: ObservableObject, Identifiable {
             // A provider this build doesn't know (saved by a newer Rap): kept as it was, not started.
             let provider = Providers.provider(id: s.provider) ?? UnknownProvider(id: s.provider ?? "unknown")
             let handoff = s.handoffSource.flatMap { src in s.handoffContext.map { Handoff(source: src, context: $0) } }
-            openConversation(in: tab, pane: pane, sessionID: s.sessionID, model: s.model, effort: s.effort, title: s.title, fork: fork,
+            openConversation(in: tab, pane: pane, id: Self.restoredID(s.conversationID), sessionID: s.sessionID, model: s.model, effort: s.effort, title: s.title, fork: fork,
                              handoff: handoff, mode: s.mode,
                              provider: provider, restoring: true)
         }

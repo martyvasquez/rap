@@ -298,39 +298,12 @@ private struct PermissionCard: View {
         return list
     }
 
-    /// "Always allow `git push` in rap", from Claude Code's suggestions.
+    /// "Always allow `git push` in rap", from Claude Code's suggestions (AlwaysAllow.swift).
     private var alwaysChoice: Choice? {
-        guard !p.suggestions.isEmpty else { return nil }
-        var what: [String] = []
-        var destination = "this session"
-        var mode: String?
-        for s in p.suggestions {
-            switch s["type"] as? String {
-            case "addRules", "replaceRules":
-                for r in s["rules"] as? [JSONObject] ?? [] {
-                    let content = (r["ruleContent"] as? String).map { $0.replacingOccurrences(of: ":*", with: "") }
-                    what.append(content ?? (r["toolName"] as? String ?? ""))
-                }
-            case "setMode": mode = s["mode"] as? String
-            case "addDirectories":
-                what += (s["directories"] as? [String] ?? []).map { ($0 as NSString).abbreviatingWithTildeInPath }
-            default: break
-            }
-            switch s["destination"] as? String {
-            case "localSettings", "projectSettings": destination = "in \(projectName)"
-            case "userSettings": destination = "everywhere"
-            default: break
-            }
+        guard let always = p.alwaysAllow(projectName: projectName) else { return nil }
+        return Choice(title: always.title, code: always.code, detail: always.detail) { _ in
+            conversation.respond(to: request, .allow(updatedPermissions: p.suggestions))
         }
-        let allow: (String) -> Void = { _ in conversation.respond(to: request, .allow(updatedPermissions: p.suggestions)) }
-        if mode == "acceptEdits" {
-            return Choice(title: "Allow all edits this session", detail: "Edits won’t ask again until you change the mode.", action: allow)
-        }
-        let joined = what.filter { !$0.isEmpty }.joined(separator: ", ")
-        let detail = destination == "this session" ? "You won’t be asked again this session."
-            : destination == "everywhere" ? "You won’t be asked again in any project." : "You won’t be asked again in this project."
-        return Choice(title: "Always allow", code: joined.isEmpty ? nil : String(joined.prefix(60)) + " " + destination,
-                      detail: detail, action: allow)
     }
 
     private func deny() { conversation.respond(to: request, .deny(message: "The user rejected this.", interrupt: true)) }
