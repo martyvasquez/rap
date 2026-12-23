@@ -51,7 +51,16 @@ build with the owner signed in to Xcode; I can't do that part, and can't see wha
 account has registered today.
 
 It will be a second device beside the MacLink test app on the same phone: each has its own
-key, and both can follow the same Mac. The test app stays the link's instrument.
+key and device record, Rap Debug approves both, and both can follow the same Mac (the link's
+agent, in its review). Both name their device after the phone, so Settings ▸ Devices will
+list the same name twice. The test app stays the link's instrument. Their notifications may
+collide: see 3a.
+
+Nothing in the link depends on the bundle id (the link's agent): the Keychain service, the
+TLS identity tag, the registry's cache path and the container are all passed in by the app,
+and device keys never sync through iCloud Keychain, so the Mac and the phone can't end up
+sharing one. For later: if the Mac release is ever also a client (Mac to Mac), its client
+key needs a different Keychain service from its host key.
 
 ### 2. The transcript model: one model on both screens (recommended)
 
@@ -151,6 +160,20 @@ checklist), the parts milestone 1 touches:
 - **Only the Mac's name is readable in an alert.** What's asked stays sealed and is read in
   the app, so the notification says a Mac needs you and the app shows what for.
 
+Added from the link's agent's review:
+
+- **The App ID must have that container assigned** (part of the owner's first build).
+- **Nothing to deploy in Development:** the test apps already made the schema there.
+- **Give `CloudKitRegistryStore` a `cacheURL`.** Without one, each launch reads the zone's
+  whole history: 7 to 9 s on the device.
+- **On `CKAccountChanged`, call `LinkClient.accountChanged()`.**
+- **Two apps, one phone, and push: not verified, to be checked in step G.** Subscriptions
+  belong to the account's database, not to an app. So the subscription gets an id of Rap's
+  own (the MacLink app's is `maclink-attention-v2`; the same id would overwrite it). Even
+  so, one attention may raise a notification in both apps, or in the one it isn't for (an
+  alert can't be filtered before it's shown). If so, the simplest cure is for the MacLink
+  app not to subscribe on that phone; the link's agent will add a switch if asked.
+
 Not milestone 1, and written down there: Rap's own container and the move to Production
 (schema deployed, a Developer ID profile with iCloud for the Mac release, both apps on
 Production together, every device starting fresh). The bundle id chosen above is the one
@@ -158,8 +181,18 @@ that work will use.
 
 ### 4. Nothing is needed from rap-link
 
-Milestone 1 uses the link as it is. For later, already in the inventory: a notification with no
-choices, for "done" and "error" (rows 70–73).
+Milestone 1 uses the link as it is (0.3.2). The link's agent has read this plan and the
+inventory (its review, 2026-12-22) and agrees for later:
+
+- **A notification with no choices** (rows 70–73): an informational attention, with a title,
+  a line and the session to open, sent only to devices that are away and withdrawn by the
+  Mac when it no longer applies. It will propose the API when those rows are reached.
+- **Anything larger than one frame** is split in the contract, as events are. The 64 KiB
+  limit holds for what a client sends too: a call too large throws `tooLarge`.
+- **A terminal can be a session.** The link doesn't care what a session is. An id is `ses_`
+  and up to 60 ASCII letters, digits or underscores. Each has its own log, so a terminal's
+  output is joined into chunks before it's an entry, as deltas are.
+- **Nothing from 0.3.0 to 0.3.2 changes a host.**
 
 ### 5. `link-host` and `main`
 
@@ -184,7 +217,42 @@ Separate from the screens, and where the link's rules live. Everything the MacLi
 - the models and modes from the descriptor, replaced by a `state` that carries them;
 - a request's choices offered by label whatever their kind; a quick answer only where the
   Mac names one;
-- a kind or an update it doesn't know is skipped, not fatal.
+- a kind or an update it doesn't know is skipped, not fatal. (`WireChoice.Kind` reads an
+  unknown value as `other`; `WireUpdate` doesn't, so that event is skipped whole.)
+
+From the link's agent's review, what the device taught (2026-12-22). The first three are the
+ones that bit:
+
+- **After the app relaunches, the link reattaches by itself** every conversation followed in
+  the last run, before the app asks: resume points are kept by the link (`LinkedHost`). So
+  the app must take an `attached` for a conversation it hasn't opened (make its model, or
+  detach), and **holding nothing counts as a different launch: start over from 0.** The
+  transcript is in memory, so a saved resume point is no use to it. This is how the MacLink
+  app found a conversation empty.
+- **An attach that replays from the log's first event, over events the app already holds,
+  is a new log**, whatever the `launch`: throw away what was built. The link drops the stale
+  events; the app still has to reset its model.
+- **The "subscribed" flag is kept by the subscription's id** (3a).
+- **Sign in only to Rap's Macs:** `LinkClient` configured with `contract: SessionContract.id`.
+  The owner's MacBook Pro runs the MacLink host in the same container, so it appears as a
+  Mac. With the contract set, the link signs in only to Macs that speak `rap-session/1` and
+  tries the others once every 15 minutes. Hide those in the list by `LinkedHost.contracts`.
+- **Tell the link when the app comes and goes:** `didEnterForeground` and
+  `didEnterBackground` on every `scenePhase` change. That is how the Mac learns the phone is
+  away (so a "needs you" comes in about 3 s), and how a connection gone stale in the
+  background is replaced.
+- **Attach only what's opened.** The list needs no attach: summaries carry phase and waiting.
+- **Drop conversations no longer listed.** The link forgets their resume points when the
+  Mac answers "not found".
+- **A `.gap` can't be filled: start over.**
+- **The app may fall behind in a big replay.** From 0.3.2 the link keeps every update until
+  the app reads it, so nothing is lost, but memory grows meanwhile: heavy drawing stays off
+  the path that takes updates.
+- **A notification's buttons** go through `LinkClient.answerFromNotification(recordName:quick:)`,
+  which returns false when the Mac named no quick answer: then open the app. The category is
+  registered at launch; the record's name comes from the `CKQueryNotification`.
+- **Info.plist:** `NSLocalNetworkUsageDescription` (declined, only global IPv6 paths work)
+  and `UIBackgroundModes: remote-notification`.
 
 It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 
