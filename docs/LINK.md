@@ -90,7 +90,7 @@ Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, noth
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.
-- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.5.0, by URL): this Mac's key
+- **`Rap/Link/LinkController.swift`** owns `LinkHost` (rap-link 0.6.0, by URL): this Mac's key
   in the login Keychain (the Secure Enclave when there is one) under `<bundle id>.link`, the
   registry in iCloud container `iCloud.dev.maclink` (the test apps' own: no new container),
   its files in `Application Support/<bundle id>/Link`. Started at the end of launch if the

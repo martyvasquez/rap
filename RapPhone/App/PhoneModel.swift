@@ -26,7 +26,19 @@ import UserNotifications
         sessions.trace = { PhoneLog.note("\(host.id.suffix(6)) \($0)") }
 #endif
         // Every update from the Mac, after the link has applied it.
-        host.onUpdate = { [weak self, weak host] update in self?.sessions.take(update, from: host?.connection) }
+        host.onUpdate = { [weak self, weak host] update in
+            self?.sessions.take(update, from: host?.connection)
+#if DEBUG
+            // How it got there (rap-link 0.6.0: `route=local` is the Mac's standing listener,
+            // with no exchange through iCloud). The link writes it a moment after the state.
+            if case .state(.connected) = update, let host {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    PhoneLog.note("\(host.id.suffix(6)) connect: \(host.lastAttempt ?? "-"); standing endpoints in the ticket: \(host.localEndpoints.count)")
+                }
+            }
+#endif
+        }
         // Already signed in before anyone listened: ask now.
         sessions.take(.state(host.state), from: host.connection)
         if host.state == .connected { sessions.take(.sessionsChanged, from: host.connection) }

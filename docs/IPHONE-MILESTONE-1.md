@@ -528,6 +528,13 @@ them, and it was the redundant first attach after a relaunch. Only the pin chang
 the phone always attaches with an explicit position. `MacSessions` still detaches an
 attach nobody here opened, which an older link can make.
 
+**rap-link 0.6.0, 2026-12-23.** On the Mac's network a cold connect no longer goes through
+iCloud: the Mac keeps a listener for each approved device and says where in that device's
+sealed ticket. The link's agent measured 1.9 s from app start to connected, against 6.4 s.
+Only the pin changed here, and the phone's Debug log now says how each connect was made
+(`route=local` is the standing listener). Rap Debug opens one more UDP listener per
+approved device.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
