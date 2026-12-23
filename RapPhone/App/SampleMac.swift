@@ -40,6 +40,42 @@ enum SampleMac {
         private var model = "opus"
         private var mode = "default"
         private var stop = false
+        /// The request the sample's turn waits on, and how it was answered.
+        private var waiting: WirePermission?
+        private var answer: WireChoice.Kind?
+
+        /// `-RapSampleRequest bash|edit|plan|question|mac`: the sample's own turn asks first.
+        private var sampleRequest: WirePermission? {
+            func c(_ id: String, _ label: String, _ kind: WireChoice.Kind) -> WireChoice { WireChoice(id: id, label: label, kind: kind) }
+            let usual = [c("allow", "Allow once", .allowOnce), c("always", "Always allow git push in rap", .allowAlways), c("deny", "Deny", .rejectAndStop)]
+            switch UserDefaults.standard.string(forKey: "RapSampleRequest") {
+            case "bash":
+                return WirePermission(id: "r1", toolName: "Bash", kind: .execute, summary: "git pull --rebase && git push",
+                                      input: .object(["command": .string("git pull --rebase && git push"), "description": .string("Rebase and push main")]),
+                                      choices: usual)
+            case "edit":
+                return WirePermission(id: "r1", toolName: "Edit", kind: .edit, summary: "Rap/Projects/Project.swift",
+                                      input: .object(["file_path": .string(cwd + "/Rap/Projects/Project.swift"),
+                                                      "old_string": .string("        tabs.removeAll { $0.id == id }\n        rebuild()"),
+                                                      "new_string": .string("        select(after: id)\n        tabs.removeAll { $0.id == id }")]),
+                                      choices: [usual[0], c("always", "Allow all edits this session", .allowAlways), usual[2]])
+            case "plan":
+                return WirePermission(id: "r1", toolName: "ExitPlanMode", kind: .plan,
+                                      input: .object(["plan": .string("## Plan\n\n1. Rebase `main` onto the remote\n2. Run the tests\n3. Push, then tag **v0.1.114**\n\nNothing outside `Rap/Projects` changes.")]),
+                                      choices: [c("plan-acceptEdits", "Yes, and accept edits", .allowOnce), c("plan-default", "Yes, and approve each edit", .allowOnce),
+                                                c("keep-planning", "No, keep planning", .rejectAndStop)])
+            case "question":
+                return WirePermission(id: "r1", toolName: "AskUserQuestion", kind: .other,
+                                      input: .object(["questions": .array([.object(["question": .string("The remote has two new commits. How should I bring them in?")])])]),
+                                      choices: [c("option-0", "Rebase", .allowOnce), c("option-1", "Merge", .allowOnce), c("skip", "Skip", .rejectAndStop)])
+            case "mac":
+                return WirePermission(id: "r1", toolName: "AskUserQuestion", kind: .other,
+                                      input: .object(["questions": .array([.object(["question": .string("Which remote?")]), .object(["question": .string("Which branch?")])])]),
+                                      choices: [])
+            default:
+                return nil
+            }
+        }
         /// Prompts sent while a turn ran, as the Mac's agent would queue them.
         private var queue: [(id: String, text: String)] = []
 
@@ -92,8 +128,12 @@ enum SampleMac {
                 guard ["default", "plan"].contains(m) else { throw ProtocolError(.invalid, "not one of its modes") }
                 mode = m
                 add(WireEvent(.state(state)))
-            case .respond:
-                throw ProtocolError(.notFound, "that request is no longer waiting")
+            case .respond(_, let request, let choice):
+                guard let w = waiting, w.id == request else { throw ProtocolError(.notFound, "that request is no longer waiting") }
+                guard let c = w.choices.first(where: { $0.id == choice }) else { throw ProtocolError(.invalid, "not one of its choices") }
+                waiting = nil
+                answer = c.kind
+                add(WireEvent(.permissionCancelled(id: request)))
             }
             return try WireReply.ok.data()
         }
@@ -198,6 +238,18 @@ enum SampleMac {
                 add(.thinking(text: "Rebase onto the remote's main, then push.", block: "b\(n)a"))
                 add(.blockStarted(id: "b\(n)b", kind: .tool(id: "live\(n)", name: "Bash")))
                 add(.tool(WireToolCall(id: "live\(n)", name: "Bash", input: .object(["command": .string("git pull --rebase && git push")]), kind: .execute)))
+                if prompt != nil, let asked = sampleRequest {
+                    // The agent asks, and waits for its person.
+                    waiting = asked
+                    answer = nil
+                    add(WireEvent(.permissionRequested(asked)))
+                    while waiting != nil, !stop { try? await Task.sleep(for: .milliseconds(100)) }
+                    if let w = waiting { waiting = nil; add(WireEvent(.permissionCancelled(id: w.id))) }
+                    if answer == .rejectAndStop || answer == .rejectOnce || answer == .rejectAlways {
+                        add(.toolResult(id: "live\(n)", text: "The user rejected this.", isError: true, raw: nil, parent: nil))
+                        if answer == .rejectAndStop { stop = true; break run }
+                    }
+                }
                 guard await pause(2500) else { break run }
                 add(.toolResult(id: "live\(n)", text: "Successfully rebased and updated refs/heads/main.", isError: false, raw: nil, parent: nil))
                 add(.messageStarted)

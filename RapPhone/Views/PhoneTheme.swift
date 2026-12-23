@@ -15,6 +15,8 @@ enum PhoneTheme {
     static let attention = Color(hex: 0xFF9F0A)
     static let link = Color(hex: 0x419CFF)
     static let error = Color(hex: 0xFF6B60)
+    /// A line a change adds.
+    static let added = Color(hex: 0x7FD88F)
 
     // Text
     static let text = Color.white.opacity(0.85)

@@ -3,7 +3,8 @@ import SwiftUI
 
 /// A conversation on the Mac, followed while this screen is up: its transcript as the Mac
 /// shows it, moving as the Mac works, the working line under it, and the composer
-/// (docs/IPHONE-MILESTONE-1.md, steps D and E). The request card comes next.
+/// or, while the agent waits on its person, the request's card (docs/IPHONE-MILESTONE-1.md,
+/// steps D to F).
 struct ConversationScreen: View {
     let mac: PhoneMac
     let id: String
@@ -47,7 +48,15 @@ private struct Followed: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .overlay { overlay }
-        .safeAreaInset(edge: .bottom, spacing: 0) { PhoneComposer(conversation: conversation, trouble: mac.trouble) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // A request takes the composer's place until it's answered, here or on the Mac.
+            if let request = conversation.requests.first {
+                PhoneRequestCard(conversation: conversation, request: request, more: conversation.requests.count - 1, trouble: mac.trouble)
+                    .id(request.id)
+            } else {
+                PhoneComposer(conversation: conversation, trouble: mac.trouble)
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { banner }
         .navigationTitle(conversation.title.isEmpty ? "Conversation" : conversation.title)
     }

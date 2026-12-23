@@ -386,6 +386,27 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 - **Not there:** slash commands, quotes, images, the reasoning effort, the prompt suggestion,
   Remote Control and the context ring (rows of the inventory, later).
 
+**Step F, 2026-12-22: the request card, written and compiled but never seen.**
+
+- **`RapPhone/Views/PhoneRequestCard.swift`** takes the composer's place while the agent
+  waits: an orange-edged card with what's asked (a command, a file and what changes in it,
+  a new file's start, a plan in Markdown, a question, or the provider's own title, summary
+  and diff), then the Mac's choices as rows to tap, numbered, the first one lit. A request
+  with no choices says it has to be answered on the Mac. Behind it: "2 more are waiting".
+- **It goes when the Mac says the request is no longer waiting**, whether answered on the
+  phone or on the Mac; a refusal is said on the card.
+- **What the card says is `RapPhone/Logic/RequestContent.swift`**, worded as the Mac's card,
+  and tested from requests as the Mac puts them on the wire (`PhoneRequestTests`, 6 tests).
+  Answering both ways round is step C's and tested there.
+- **Not seen, in the simulator or anywhere.** At 22:16 the Mac's Xcode was replaced by an
+  update (27.3), and its simulator tools stopped ("CoreSimulator is out of date"): they
+  need Xcode opened once to install its components, which asks for an administrator. The
+  app builds for a device, unsigned. The sample Mac can ask each kind of request
+  (`-RapSampleRequest bash`, `edit`, `plan`, `question` or `mac`) for when it can be run.
+- **Different from the Mac's card:** no "Deny and tell Claude what to do instead" (typed
+  text isn't a pick from a list; the device gets "Deny"), and a file's change is the first
+  ten lines each way, as on the Mac, with no way to see the rest.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
