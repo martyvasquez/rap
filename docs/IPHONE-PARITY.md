@@ -192,6 +192,7 @@ they are sounds and the dropdown; a conversation's are not macOS notifications.
 | 76 | Agents: which are on, the default one, what new conversations start with, each one's default mode; terminal notifications; shell integration | to add | `settings` and `setSetting`, for the ones that change what a remote action does. Needed by row 13. | | medium |
 | 77 | Agent setup: is each installed, new enough, signed in; fix it (runs in a terminal) | to add | `agentStatus` to read it. Fixing it is typing in a terminal (rows 59, 60). | | small |
 | 78 | "Use Rap from my other devices"; Check for Updates; Move to Applications; Quit | excluded | | Each ends the connection it would be asked over, or needs someone at the Mac: turning the link off cuts the phone off and can't be undone from it; an update restarts Rap behind Sparkle's own window; quitting can't be reversed from the phone. (owner to confirm, for updates and quit) | |
+| 78a | A list of devices on the Mac, with Forget or Revoke for each | excluded | | Decided 2026-12-23, for version one: the switch is the control. On, every device on the owner's iCloud account sees this Mac; off, none do. No pairing, approving, revoking or forgetting. (`LinkHost.forget` and `revoke` exist if that changes. A forgotten device would be approved again at once, since Rap approves the account's devices by itself.) | |
 
 The other two exclusions (rows 36 and 67) aren't marked for confirmation: row 36 was
 decided on 2026-12-21, and row 67 has no meaning across two machines. Row 78 is one row for
