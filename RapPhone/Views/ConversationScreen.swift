@@ -46,6 +46,8 @@ private struct Followed: View {
         }
         // Starts at the end and stays there as the transcript grows, unless scrolled away.
         .defaultScrollAnchor(.bottom)
+        // Dimmed while the Mac can't be reached: it isn't moving, and can't be answered.
+        .opacity(mac.trouble == nil ? 1 : 0.55)
         .scrollDismissesKeyboard(.interactively)
         .overlay { overlay }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -66,11 +68,14 @@ private struct Followed: View {
         let words: String? = switch conversation.following {
         case .gone: "This conversation was closed on your Mac."
         case .failed(let why): why
-        case .opening, .following: mac.trouble
+        // What's on screen was the Mac's a moment ago and may no longer be.
+        case .following: mac.trouble.map { _ in mac.lost }
+        case .opening: mac.trouble
         }
         if let words {
-            Text(words).font(.footnote).foregroundStyle(PhoneTheme.secondary)
-                .frame(maxWidth: .infinity).padding(.vertical, 6).padding(.horizontal, 14)
+            Label(words, systemImage: "wifi.exclamationmark").font(.footnote.weight(.medium))
+                .foregroundStyle(PhoneTheme.attention)
+                .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 14)
                 .background(PhoneTheme.field)
         }
     }

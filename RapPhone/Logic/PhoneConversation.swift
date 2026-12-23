@@ -35,6 +35,8 @@ import RapSessionContract
     private(set) var phase: WirePhase = .idle
     private(set) var title = ""
     private(set) var model: String?
+    /// What the Mac's model menu reads ("Default · High"); nil from a Mac that doesn't say.
+    private(set) var modelLabel: String?
     private(set) var mode = ""
     private(set) var models: [WireModel] = []
     private(set) var modes: [WireMode] = []
@@ -93,6 +95,25 @@ import RapSessionContract
             } catch {
                 // The link keeps the attach and makes it again when it reconnects.
                 if following == .opening { following = .failed("Couldn't open this conversation. Trying again when the Mac is reachable.") }
+            }
+        }
+    }
+
+    /// Opened again after being left (MacSessions keeps a few): follows on from the last event
+    /// held, so what's built is shown at once and only what was missed is sent. The Mac's
+    /// answer decides (`took`): anything but a plain continuation starts over.
+    func resume() {
+        guard let lastSeq, launch != nil, following == .following, let link = mac?.link else { startOver(); return }
+        askedFromStart = false
+        unsent = false
+        let session = session
+        Task {
+            do {
+                try await link.attach(session, afterSeq: lastSeq)
+            } catch let e as ProtocolError where e.code == .notFound {
+                following = .gone
+            } catch {
+                // The link keeps the attach and makes it again when it reconnects.
             }
         }
     }
@@ -197,6 +218,7 @@ import RapSessionContract
         phase = s.phase
         title = s.title
         model = s.model
+        modelLabel = s.modelLabel
         mode = s.mode
         turnStarted = s.turnStarted.map { Date(timeIntervalSince1970: $0) }
         if let m = s.models { models = m }

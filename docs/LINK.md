@@ -70,6 +70,9 @@ No behaviour changes: nothing in the app calls this yet.
 - **A field added to an existing update is optional**, and needs no new version: an older
   client ignores it and an older host's reads as absent. `turnEnded` gained `seconds` this
   way (2026-12-22): how long the turn took, as the Mac shows under its last reply.
+  The state's `modelLabel` (2026-12-23) is the Mac's model menu as it reads, effort included
+  ("Default · High" before the agent says which model it's on), for a device to show as is;
+  `model` still says which of `models` is ticked.
   The descriptor's `cwd` and the state's `turnStarted` came the same way, for the phone's
   transcript screen.
 - **JSON as JSON**, not bytes inside bytes: smaller, and readable in a log.

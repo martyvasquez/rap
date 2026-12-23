@@ -12,6 +12,16 @@ import Testing
     }
     private func content(_ p: WirePermission) -> RequestContent { RequestContent(p, cwd: "/tmp/project", agent: "Claude") }
 
+    @Test func theChoiceLitIsTheOneTimeApprovalWhereverItIsListed() {
+        func c(_ kind: WireChoice.Kind) -> WireChoice { WireChoice(id: kind.rawValue, label: kind.rawValue, kind: kind) }
+        // Claude Code's order, then Grok's, whose first is "don't ask again".
+        #expect(RequestContent.usual([c(.allowOnce), c(.allowAlways), c(.rejectAndStop)]) == 0)
+        #expect(RequestContent.usual([c(.allowAlways), c(.allowOnce), c(.rejectOnce), c(.rejectAlways)]) == 1)
+        // Nothing lit sooner than a lasting choice.
+        #expect(RequestContent.usual([c(.allowAlways), c(.rejectOnce)]) == nil)
+        #expect(RequestContent.usual([]) == nil)
+    }
+
     @Test func aCommandIsShownAsTheMacShowsIt() {
         let c = content(wire("Bash", ["command": "git push origin main", "description": "Push main"]))
         #expect(c.title == "Run this command?" && c.tool == "Bash")

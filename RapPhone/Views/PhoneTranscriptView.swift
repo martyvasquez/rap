@@ -148,10 +148,15 @@ private struct StepsLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             RunningDot(tools: tools)
-            (Text(TranscriptWording.stepSummary(tools, cwd: cwd)).foregroundColor(PhoneTheme.secondary)
-             + Text(TranscriptWording.stepDetail(tools, waiting: false)).foregroundColor(PhoneTheme.faint))
-                .lineLimit(open ? nil : 1)
-                .multilineTextAlignment(.leading)
+            // The Mac's line is wider: here the summary gets two lines, and what follows it
+            // ("· 2 steps", "· failed") is never what's cut.
+            HStack(alignment: .lastTextBaseline, spacing: 0) {
+                Text(TranscriptWording.stepSummary(tools, cwd: cwd)).foregroundStyle(PhoneTheme.secondary)
+                    .lineLimit(open ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                Text(TranscriptWording.stepDetail(tools, waiting: false)).foregroundStyle(PhoneTheme.faint)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
+            }
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())

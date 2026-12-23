@@ -36,12 +36,7 @@ struct ModelPickerButton: View {
         .help("Agent, model and reasoning")
     }
 
-    private var label: String {
-        let model = conversation.modelName ?? conversation.provider.agentName
-        guard conversation.provider.capabilities.contains(.effort), let e = conversation.effectiveEffort,
-              conversation.currentModel?.efforts.isEmpty == false else { return model }
-        return "\(model) · \(ModelPicker.effortLabel(e))"
-    }
+    private var label: String { conversation.modelLabel }
 
     private func toggle() {
         let panel = FloatingPanel.shared
@@ -387,12 +382,7 @@ struct ModelPicker: View {
         }
     }
 
-    static func effortLabel(_ e: String) -> String {
-        switch e {
-        case "xhigh": "Extra high"
-        default: e.prefix(1).uppercased() + e.dropFirst()
-        }
-    }
+    static func effortLabel(_ e: String) -> String { Conversation.effortLabel(e) }
 }
 
 /// An agent's mark: Claude's logo (Anthropic's published SVG, its own

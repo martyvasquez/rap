@@ -24,7 +24,7 @@ extension Conversation {
     /// the one this tab will start with (chosen here, else the list's default).
     var wireState: WireState {
         WireState(phase: phase.wire, title: displayTitle, model: model ?? currentModel?.value ?? pickedModel, mode: permissionMode,
-                  turnStarted: turnStarted?.timeIntervalSince1970)
+                  turnStarted: turnStarted?.timeIntervalSince1970, modelLabel: modelLabel)
     }
 
     /// The models and modes a device may choose: the ones this conversation's own menus offer.

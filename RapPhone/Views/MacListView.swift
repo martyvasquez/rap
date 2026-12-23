@@ -21,6 +21,14 @@ struct MacListView: View {
                 ForEach(model.shown) { mac in
                     MacSections(mac: mac, named: model.shown.count > 1)
                 }
+                // Macs on the account with nothing for this phone to connect with: said once,
+                // quietly, and not as a connection being made.
+                if !model.shown.isEmpty, !model.unapproved.isEmpty {
+                    Section {
+                    } footer: {
+                        Text(unapprovedWords)
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(PhoneTheme.page)
@@ -62,9 +70,13 @@ struct MacListView: View {
         if path != wanted { path = wanted }
     }
 
-    private var notificationTrouble: String? {
-        if model.notifications.allowed == false { return "Notifications are off for Rap: turn them on in Settings to hear when a conversation needs you." }
-        return model.notifications.problem
+    private var notificationTrouble: String? { model.notifications.trouble }
+
+    private var unapprovedWords: String {
+        let names = model.unapproved.map(\.name).formatted(.list(type: .and))
+        return model.unapproved.count == 1
+            ? "\(names) is on your iCloud account but isn't sharing Rap with this iPhone. If it runs Rap, turn on Settings ▸ Devices there."
+            : "\(names) are on your iCloud account but aren't sharing Rap with this iPhone. If one runs Rap, turn on Settings ▸ Devices there."
     }
 
     @ViewBuilder private var empty: some View {
@@ -75,7 +87,9 @@ struct MacListView: View {
             ProgressView("Looking for your Mac…")
         } else {
             ContentUnavailableView("No Mac found", systemImage: "desktopcomputer",
-                                   description: Text(model.problem ?? "On your Mac, open Rap and turn on Settings ▸ Devices. It must be signed in to the same iCloud account."))
+                                   description: Text(model.problem ?? (model.unapproved.isEmpty
+                                       ? "On your Mac, open Rap and turn on Settings ▸ Devices. It must be signed in to the same iCloud account."
+                                       : unapprovedWords)))
         }
     }
 }

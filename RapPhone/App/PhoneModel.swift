@@ -17,6 +17,7 @@ import UserNotifications
     let sessions = MacSessions()
     private var sampleName = ""
     private var sampleState: HostConnection.State = .idle
+    private var sampleLost = false
 
     init(host: LinkedHost) {
         id = host.id
@@ -41,14 +42,39 @@ import UserNotifications
         }
         sampleState = .connected
         sessions.take(.sessionsChanged, from: connection)
+#if DEBUG
+        if SampleMac.lost {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                self?.sampleLost = true
+            }
+        }
+#endif
     }
 
     var name: String { host?.displayName ?? sampleName }
-    var state: HostConnection.State { host?.state ?? sampleState }
+    var state: HostConnection.State { host?.state ?? (sampleLost ? .waitingToReconnect(attempt: 1, seconds: 5) : sampleState) }
 
     /// False once the Mac has said which contracts it speaks and Rap's isn't one (another app
     /// of the owner's using the same link). Unknown until the first sign-in: shown meanwhile.
     var speaksRap: Bool { host?.contracts.map { $0.contains(SessionContract.id) } ?? true }
+
+    /// False for a Mac on the account that has given this iPhone no ticket and isn't being
+    /// tried: one that runs another app on the same link, or a Rap that hasn't approved this
+    /// phone yet. There is nothing to connect to, so it isn't listed as connecting.
+    var approved: Bool {
+        guard let host else { return true }
+        return host.hasTicket || host.state != .idle
+    }
+
+    /// For a conversation already on screen when the Mac can't be reached.
+    var lost: String {
+        switch state {
+        case .revoked: "This Mac no longer trusts this iPhone."
+        case .pendingApproval: "Waiting to be approved on the Mac."
+        default: "Not connected to \(name). What's here may be out of date. Trying again…"
+        }
+    }
 
     /// Why this Mac's list may be out of date, in words; nil when signed in.
     var trouble: String? {
@@ -82,17 +108,32 @@ import UserNotifications
         /// What the person answered when asked; nil until they have.
         var allowed: Bool?
         var registered: Bool?
+        var registrationProblem: String?
         var subscribed = UserDefaults.standard.bool(forKey: AttentionNotice.subscribedKey)
         var problem: String?
+
+        /// Why a notification can't arrive, in words; nil when nothing is known to be wrong.
+        /// From how things stand now, never from what was true at launch.
+        var trouble: String? {
+            if allowed == false { return "Notifications are off for Rap: turn them on in Settings to hear when a conversation needs you." }
+            if registered == false { return registrationProblem }
+            return problem
+        }
     }
     var notifications = Notifications()
     private var subscribing = false
+    private var asked = false
+    /// Requests seen waiting, record → conversation, for a notification tapped afterwards.
+    private var seen = UserDefaults.standard.dictionary(forKey: "attention.seen") as? [String: String] ?? [:]
+    private var seenOrder = UserDefaults.standard.stringArray(forKey: "attention.seenOrder") ?? []
     /// Where a tapped notification leads, until the list has gone there.
     var opening: AttentionTarget?
     private var loaded = false
 
     /// The Macs to list: those that run Rap, or haven't said yet.
-    var shown: [PhoneMac] { macs.filter(\.speaksRap) }
+    var shown: [PhoneMac] { macs.filter { $0.speaksRap && $0.approved } }
+    /// Macs on the account that have given this iPhone nothing to connect with.
+    var unapproved: [PhoneMac] { macs.filter { $0.speaksRap && !$0.approved } }
     var account: AccountState? { link?.account }
     /// Looked in iCloud at least once.
     var looked: Bool { link == nil || link?.lastRefresh != nil || link?.refreshError != nil }
@@ -129,9 +170,21 @@ import UserNotifications
         link.onHostsChanged = { [weak self] in self?.sync() }
         link.onRefresh = { [weak self] in
             self?.sync()
-            Task { await self?.subscribe() }
+            Task {
+                await self?.askToNotify()
+                await self?.subscribe()
+            }
         }
         link.load()
+        // The link looks once a minute. A first look that fails (no network yet, iCloud not
+        // ready in an app just installed) shouldn't leave the phone unjoined that long.
+        Task { [weak self] in
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .seconds(5))
+                guard let link = self?.link, link.lastRefresh == nil else { return }
+                await link.refresh()
+            }
+        }
         NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 // Another account's database has no subscription of ours.
@@ -150,8 +203,12 @@ import UserNotifications
     }
 
     func cameToFront() {
+        load()
         link?.didEnterForeground()
-        Task { await clearAnswered() }
+        Task {
+            await checkNotifications()
+            await clearAnswered()
+        }
     }
     func wentAway() { link?.didEnterBackground() }
 
@@ -159,6 +216,25 @@ import UserNotifications
     func refresh() async { await link?.checkAll() }
 
     // MARK: Notifications
+
+    /// Asks, once per run, whether Rap may notify: after the Macs have been looked for, not at
+    /// launch. Then reads what the answer is.
+    private func askToNotify() async {
+        guard link != nil, !asked else { return }
+        asked = true
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await checkNotifications()
+    }
+
+    /// How notifications stand now, read from the system: whether they're allowed (it can be
+    /// changed in Settings at any time), and registered again if that hasn't succeeded yet.
+    private func checkNotifications() async {
+        guard link != nil else { return }
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        notifications.allowed = AttentionNotice.allowed(authorized: status == .authorized || status == .provisional || status == .ephemeral,
+                                                        denied: status == .denied)
+        if notifications.registered != true { UIApplication.shared.registerForRemoteNotifications() }
+    }
 
     /// Asks iCloud to push when a Mac makes an attention record. Saved once per account and
     /// subscription id; tried again at each refresh until it's saved (the Mac's zone must exist
@@ -192,7 +268,14 @@ import UserNotifications
     private func waiting() async -> [AttentionNotice.Waiting] {
         guard let link else { return [] }
         await link.refreshAttentions()
-        return link.attentions.map { .init(record: $0.attention.recordName, mac: $0.attention.hostID, session: $0.attention.sessionID) }
+        let waiting = link.attentions.map { AttentionNotice.Waiting(record: $0.attention.recordName, mac: $0.attention.hostID, session: $0.attention.sessionID) }
+        let kept = AttentionNotice.remember(waiting, in: seen, order: seenOrder)
+        if kept.order != seenOrder {
+            (seen, seenOrder) = kept
+            UserDefaults.standard.set(seen, forKey: "attention.seen")
+            UserDefaults.standard.set(seenOrder, forKey: "attention.seenOrder")
+        }
+        return waiting
     }
 
     /// A notification's Approve or Deny: the choice the Mac named for it, sent through iCloud.
@@ -211,7 +294,8 @@ import UserNotifications
     /// A notification was tapped: show its conversation, or its Mac's list when the request
     /// no longer waits.
     func open(record: String) async {
-        opening = AttentionNotice.target(record: record, waiting: await waiting())
+        let waiting = await waiting()
+        opening = AttentionNotice.target(record: record, waiting: waiting, seen: seen)
     }
 
     /// Takes down the notifications whose requests no longer wait: answered in the app or on
@@ -227,8 +311,10 @@ import UserNotifications
             else { continue }
             shown[record] = n.request.identifier
         }
+        // Read even with nothing shown: it's also when the requests waiting are remembered.
+        let waiting = await waiting()
         guard !shown.isEmpty else { return }
-        let gone = AttentionNotice.stale(shown: Array(shown.keys), waiting: await waiting())
+        let gone = AttentionNotice.stale(shown: Array(shown.keys), waiting: waiting)
         center.removeDeliveredNotifications(withIdentifiers: gone.compactMap { shown[$0] })
     }
 }

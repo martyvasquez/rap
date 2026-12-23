@@ -34,6 +34,11 @@ struct RequestContent: Equatable {
     /// only be answered on the Mac.
     var answerable: Bool
 
+    /// The choice drawn as the usual one: the one-time approval, as on the Mac's card. Never
+    /// one that lasts ("don't ask again"), wherever the agent lists it; nil when there's
+    /// no one-time approval to light.
+    static func usual(_ choices: [WireChoice]) -> Int? { choices.firstIndex { $0.kind == .allowOnce } }
+
     init(_ p: WirePermission, cwd: String, agent: String) {
         let input = p.input?.any as? JSONObject ?? [:]
         answerable = !p.choices.isEmpty

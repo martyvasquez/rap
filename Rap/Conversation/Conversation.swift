@@ -234,6 +234,23 @@ final class Conversation: ObservableObject, Identifiable {
         return models.first { $0.value == model }?.name ?? Self.prettyModel(model)
     }
 
+    /// What the model menu reads: the model and, where the agent has one, its effort
+    /// ("Opus 5.5 · High"; "Default · High" before the agent says which model it's on).
+    var modelLabel: String {
+        let model = modelName ?? provider.agentName
+        guard provider.capabilities.contains(.effort), let e = effectiveEffort,
+              currentModel?.efforts.isEmpty == false else { return model }
+        return "\(model) · \(Self.effortLabel(e))"
+    }
+
+    /// An effort as the menus name it ("High", "Extra high").
+    static func effortLabel(_ e: String) -> String {
+        switch e {
+        case "xhigh": "Extra high"
+        default: e.prefix(1).uppercased() + e.dropFirst()
+        }
+    }
+
     /// What the tab is called: Claude Code's name, else the first prompt.
     var displayTitle: String {
         if let title, !title.isEmpty { return title }

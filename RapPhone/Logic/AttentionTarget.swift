@@ -44,12 +44,29 @@ nonisolated enum AttentionNotice {
     }
 
     /// Where a tap on the notification for `record` goes: the conversation when the request
-    /// still waits, the Mac's list when it doesn't, nowhere in particular when the record's
-    /// name isn't one of the link's.
-    static func target(record: String, waiting: [Waiting]) -> AttentionTarget? {
+    /// still waits, or when this phone saw it waiting earlier (`seen`: record → conversation);
+    /// the Mac's list when all that's known is the Mac; nowhere in particular when the
+    /// record's name isn't one of the link's.
+    static func target(record: String, waiting: [Waiting], seen: [String: String] = [:]) -> AttentionTarget? {
         if let w = waiting.first(where: { $0.record == record }) { return AttentionTarget(mac: w.mac, session: w.session) }
-        return mac(ofRecord: record).map { AttentionTarget(mac: $0, session: nil) }
+        return mac(ofRecord: record).map { AttentionTarget(mac: $0, session: seen[record]) }
     }
+
+    /// What to remember of the requests seen waiting, so a notification tapped after its
+    /// request was answered still leads to its conversation: the newest `limit`.
+    static func remember(_ waiting: [Waiting], in seen: [String: String], order: [String], limit: Int = 40) -> (seen: [String: String], order: [String]) {
+        var seen = seen, order = order
+        for w in waiting where seen[w.record] == nil {
+            seen[w.record] = w.session
+            order.append(w.record)
+        }
+        while order.count > limit { seen[order.removeFirst()] = nil }
+        return (seen, order)
+    }
+
+    /// How the person answered when asked about notifications, as the line under the list
+    /// needs it: nil while they haven't been asked.
+    static func allowed(authorized: Bool, denied: Bool) -> Bool? { authorized ? true : denied ? false : nil }
 
     /// The notifications to take down: those already shown whose request no longer waits
     /// (answered here or on the Mac, withdrawn, or expired).

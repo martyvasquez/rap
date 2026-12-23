@@ -49,6 +49,10 @@ extension HostConnection: MacLink {}
     @ObservationIgnored private(set) var link: (any MacLink)?
     /// The conversations opened on this phone, by session id. Only these are attached.
     @ObservationIgnored private var followed: [String: PhoneConversation] = [:]
+    /// Left a moment ago, newest last: not attached, but kept as built, so coming back (from
+    /// the list, or a notification's tap) shows it at once and asks only for what was missed.
+    @ObservationIgnored private var kept: [PhoneConversation] = []
+    @ObservationIgnored var keeps = 3
 
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var askAgain = false
@@ -97,15 +101,27 @@ extension HostConnection: MacLink {}
     /// The conversation, followed from now until `close`. The same object while it's open.
     func open(_ id: String) -> PhoneConversation {
         if let c = followed[id] { return c }
+        if let i = kept.firstIndex(where: { $0.id == id }) {
+            let c = kept.remove(at: i)
+            followed[id] = c
+            c.resume()
+            return c
+        }
         let c = PhoneConversation(id: id, summary: conversations.first { $0.id == id }, mac: self)
         followed[id] = c
         c.startOver()
         return c
     }
 
-    /// No longer on screen: the Mac stops sending it, and what was built is let go.
+    /// No longer on screen: the Mac stops sending it. What was built is kept for a while
+    /// (the last few left), unless the Mac closed it.
     func close(_ id: String) {
-        guard followed.removeValue(forKey: id) != nil, let link else { return }
+        guard let c = followed.removeValue(forKey: id) else { return }
+        if c.following == .following {
+            kept.append(c)
+            if kept.count > keeps { kept.removeFirst(kept.count - keeps) }
+        }
+        guard let link else { return }
         Task { try? await link.detach(SessionID(unchecked: id)) }
     }
 
@@ -127,6 +143,7 @@ extension HostConnection: MacLink {}
                     listed = true
                     // One the Mac no longer lists was closed there.
                     for (id, c) in followed where !list.contains(where: { $0.id == id }) { c.markGone() }
+                    kept.removeAll { c in !list.contains { $0.id == c.id } }
                     problem = nil
                     failed = 0
                 } catch {

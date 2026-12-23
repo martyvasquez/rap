@@ -253,6 +253,7 @@ import Testing
 
     @Test func whatNobodyOpenedIsNotFollowedAndAClosedOneIsLetGo() async throws {
         let p = try await phone()
+        p.sessions.keeps = 0
         #expect(await eventually { p.sessions.listed })
         // As the link does by itself after the app relaunches: an attach nobody here asked for.
         try await p.client.attach(SessionID(unchecked: id), afterSeq: 0)
@@ -273,6 +274,60 @@ import Testing
             try? await Task.sleep(for: .milliseconds(10))
         }
         #expect(points[SessionID(unchecked: id)] == nil && p.sessions.open(id) !== c)
+        await p.stop()
+    }
+
+    private func detached(_ p: PhoneListTests.Phone) async -> Bool {
+        for _ in 0..<200 {
+            if await p.client.resumePoints()[SessionID(unchecked: id)] == nil { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    @Test func aConversationLeftAndOpenedAgainGoesOnFromWhereItWas() async throws {
+        await turn("hello", "Hi there.", message: "m1")
+        let p = try await phone()
+        #expect(await eventually { p.sessions.listed })
+        let c = p.sessions.open(id)
+        #expect(await eventually { c.following == .following && same(c) })
+        let built = c.transcript
+
+        // Left: the Mac stops sending it, and what happens meanwhile doesn't arrive.
+        p.sessions.close(id)
+        #expect(await detached(p))
+        await turn("while away", "Noted.", message: "m2")
+        #expect(c.transcript.items.count == 2)
+
+        // Opened again: what was built is there at once, and only what was missed is sent.
+        #expect(p.sessions.open(id) === c && c.transcript.items.count == 2 && c.following == .following)
+        #expect(await eventually { same(c) })
+        #expect(c.transcript.items.count == 4 && c.transcript === built && c.startedOver == 0 && c.skipped == 0)
+
+        // And it's followed again.
+        await turn("and now", "Here.", message: "m3")
+        #expect(await eventually { c.transcript.items.count == 6 && same(c) })
+        #expect(c.transcript === built)
+        await p.stop()
+    }
+
+    @Test func aConversationLeftWhileTheMacRestartsIsReadAgain() async throws {
+        await turn("hello", "Hi there.", message: "m1")
+        let p = try await phone()
+        #expect(await eventually { p.sessions.listed })
+        let c = p.sessions.open(id)
+        #expect(await eventually { c.following == .following && same(c) })
+        let built = c.transcript
+        p.sessions.close(id)
+        #expect(await detached(p))
+
+        // The Mac's app starts again: the same conversation, a new log.
+        let h = hosted
+        await link.restart(sessions: LinkSessionService(hosted: { h.list }))
+        #expect(await eventually { p.sessions.connected })
+        #expect(p.sessions.open(id) === c)
+        #expect(await eventually { c.transcript !== built && c.following == .following && same(c) })
+        #expect(c.transcript.items.count == 2)
         await p.stop()
     }
 

@@ -69,10 +69,17 @@ public struct WireState: Codable, Sendable, Equatable {
     /// When the running turn started, in seconds since 1970, for "working for 23s". Nil when
     /// no turn runs. (Added 2026-12-22; absent from older hosts.)
     public var turnStarted: Double?
+    /// What the host's own model menu reads, for a client to show as it is: the model's name
+    /// and, where the agent has one, its reasoning effort ("Opus 5.5 · High"), or "Default"
+    /// before the agent has said which model it's on. `model` still says which of `models`
+    /// is ticked. (Added 2026-12-23; absent from older hosts.)
+    public var modelLabel: String?
     public init(phase: WirePhase, title: String, model: String?, mode: String,
-                models: [WireModel]? = nil, modes: [WireMode]? = nil, turnStarted: Double? = nil) {
+                models: [WireModel]? = nil, modes: [WireMode]? = nil, turnStarted: Double? = nil,
+                modelLabel: String? = nil) {
         self.phase = phase; self.title = title; self.model = model; self.mode = mode
         self.models = models; self.modes = modes; self.turnStarted = turnStarted
+        self.modelLabel = modelLabel
     }
 }
 

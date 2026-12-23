@@ -26,6 +26,26 @@ import Testing
         #expect(AttentionNotice.target(record: "something else", waiting: []) == nil)
     }
 
+    @Test func aTapLeadsToTheConversationOfARequestSeenEarlier() {
+        // Answered since: the record is gone, but this phone saw it waiting.
+        #expect(AttentionNotice.target(record: record, waiting: [], seen: [record: "ses_one"]) == AttentionTarget(mac: mac, session: "ses_one"))
+    }
+
+    @Test func theRequestsSeenAreRememberedNewestKept() {
+        func w(_ n: Int) -> AttentionNotice.Waiting { .init(record: "att_host_x_0\(n)", mac: "host_x", session: "ses_\(n)") }
+        var kept = AttentionNotice.remember([w(1), w(2)], in: [:], order: [], limit: 3)
+        #expect(kept.seen == ["att_host_x_01": "ses_1", "att_host_x_02": "ses_2"] && kept.order == ["att_host_x_01", "att_host_x_02"])
+        // Seen again: nothing changes. More than the limit: the oldest go.
+        kept = AttentionNotice.remember([w(2), w(3), w(4)], in: kept.seen, order: kept.order, limit: 3)
+        #expect(kept.order == ["att_host_x_02", "att_host_x_03", "att_host_x_04"] && kept.seen["att_host_x_01"] == nil && kept.seen.count == 3)
+    }
+
+    @Test func whetherNotificationsAreAllowedIsUnknownUntilAsked() {
+        #expect(AttentionNotice.allowed(authorized: true, denied: false) == true)
+        #expect(AttentionNotice.allowed(authorized: false, denied: true) == false)
+        #expect(AttentionNotice.allowed(authorized: false, denied: false) == nil)
+    }
+
     @Test func notificationsWhoseRequestsNoLongerWaitAreTakenDown() {
         let waiting = [AttentionNotice.Waiting(record: record, mac: mac, session: "ses_one")]
         #expect(AttentionNotice.stale(shown: [record, "att_host_x_00"], waiting: waiting) == ["att_host_x_00"])

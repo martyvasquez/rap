@@ -167,14 +167,17 @@ import Testing
     @Test func aConversationsStateIsItsPhaseNameModelAndMode() {
         let c = Conversation(cwd: "/tmp/wire", makeSession: { _, _ in fatalError() })
         // Before the agent says: the model it will start with (the kept list's default), if any is known.
-        #expect(c.wireState == WireState(phase: .idle, title: "New Conversation", model: c.currentModel?.value, mode: c.permissionMode))
+        #expect(c.wireState == WireState(phase: .idle, title: "New Conversation", model: c.currentModel?.value, mode: c.permissionMode,
+                                            modelLabel: c.modelLabel))
         c.apply(.session(id: "s", model: "claude-opus-5-5", mode: "plan"), live: true)
         c.apply(.title("Fix the build"), live: true)
         c.apply(.activity, live: true)
         // A running turn says when it started, for a device's "working for 23s".
         #expect(c.turnStarted != nil)
         #expect(c.wireState == WireState(phase: .working, title: "Fix the build", model: "claude-opus-5-5", mode: "plan",
-                                         turnStarted: c.turnStarted?.timeIntervalSince1970))
+                                         turnStarted: c.turnStarted?.timeIntervalSince1970, modelLabel: c.modelLabel))
+        // The menu's own words go with it, so a device's menu reads as the Mac's.
+        #expect(c.wireState.modelLabel == c.modelLabel && !c.modelLabel.isEmpty)
     }
 }
 

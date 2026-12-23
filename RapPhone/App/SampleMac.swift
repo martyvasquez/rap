@@ -14,6 +14,9 @@ import RapSessionContract
 enum SampleMac {
     static var wanted: Bool { UserDefaults.standard.bool(forKey: "RapSampleMac") }
     static var openFirst: Bool { wanted && UserDefaults.standard.bool(forKey: "RapOpenFirst") }
+    /// `-RapSampleLost YES`: a few seconds in, the sample Mac is shown as one that can't be
+    /// reached, to look at a conversation left on screen when that happens.
+    static var lost: Bool { wanted && UserDefaults.standard.bool(forKey: "RapSampleLost") }
 
     private static var link: LoopbackLink?
 
@@ -44,7 +47,7 @@ enum SampleMac {
         private var waiting: WirePermission?
         private var answer: WireChoice.Kind?
 
-        /// `-RapSampleRequest bash|edit|plan|question|mac`: the sample's own turn asks first.
+        /// `-RapSampleRequest bash|edit|plan|question|grok|mac`: the sample's own turn asks first.
         private var sampleRequest: WirePermission? {
             func c(_ id: String, _ label: String, _ kind: WireChoice.Kind) -> WireChoice { WireChoice(id: id, label: label, kind: kind) }
             let usual = [c("allow", "Allow once", .allowOnce), c("always", "Always allow git push in rap", .allowAlways), c("deny", "Deny", .rejectAndStop)]
@@ -68,6 +71,13 @@ enum SampleMac {
                 return WirePermission(id: "r1", toolName: "AskUserQuestion", kind: .other,
                                       input: .object(["questions": .array([.object(["question": .string("The remote has two new commits. How should I bring them in?")])])]),
                                       choices: [c("option-0", "Rebase", .allowOnce), c("option-1", "Merge", .allowOnce), c("skip", "Skip", .rejectAndStop)])
+            case "grok":
+                // Another agent's order: its first choice is the lasting one.
+                return WirePermission(id: "r1", toolName: "bash", kind: .execute, summary: "echo three > /tmp/rap-phone-3.txt",
+                                      input: .object(["command": .string("echo three > /tmp/rap-phone-3.txt")]),
+                                      choices: [c("always-allow", "Yes, and don't ask again for bash commands", .allowAlways), c("allow-once", "Yes, proceed", .allowOnce),
+                                                c("reject-once", "No, and tell Grok what to do differently", .rejectOnce),
+                                                c("reject-always", "No, and don't ask again for this command", .rejectAlways)])
             case "mac":
                 return WirePermission(id: "r1", toolName: "AskUserQuestion", kind: .other,
                                       input: .object(["questions": .array([.object(["question": .string("Which remote?")]), .object(["question": .string("Which branch?")])])]),
@@ -103,7 +113,7 @@ enum SampleMac {
             WireState(phase: working ? .working : .idle, title: list[0].title, model: model, mode: mode,
                       models: [WireModel(value: "opus", name: "Opus 5.5"), WireModel(value: "haiku", name: "Haiku 5.5")],
                       modes: [WireMode(id: "default", name: "Ask before edits", detail: ""), WireMode(id: "plan", name: "Plan", detail: "")],
-                      turnStarted: started?.timeIntervalSince1970)
+                      turnStarted: started?.timeIntervalSince1970, modelLabel: (model == "opus" ? "Opus 5.5" : "Haiku 5.5") + " · High")
         }
 
         func sessionCount() async -> Int { 4 }

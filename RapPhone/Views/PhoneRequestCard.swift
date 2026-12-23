@@ -41,9 +41,10 @@ struct PhoneRequestCard: View {
                 .background(PhoneTheme.chrome, in: RoundedRectangle(cornerRadius: 9))
             }
             if content.answerable {
+                let usual = RequestContent.usual(request.choices)
                 VStack(spacing: 6) {
                     ForEach(Array(request.choices.enumerated()), id: \.element.id) { i, choice in
-                        Button { answer(choice) } label: { ChoiceRow(number: i + 1, label: choice.label, first: i == 0, busy: answering == choice.id) }
+                        Button { answer(choice) } label: { ChoiceRow(number: i + 1, label: choice.label, first: i == usual, busy: answering == choice.id) }
                             .buttonStyle(.plain)
                     }
                 }

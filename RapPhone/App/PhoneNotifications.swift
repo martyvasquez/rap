@@ -21,21 +21,25 @@ final class PhoneNotifications: NSObject, UIApplicationDelegate, UNUserNotificat
 #if DEBUG
         if SampleMac.wanted { return true }
 #endif
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
-            let text = error?.localizedDescription
-            Task { @MainActor in PhoneModel.shared.notifications.allowed = granted; if let text { PhoneModel.shared.notifications.problem = text } }
-        }
+        // Registering needs no permission and asks nothing; the question about showing
+        // notifications is put later, once the Macs have been looked for (PhoneModel), so
+        // that finding and joining a Mac never waits behind a prompt.
         application.registerForRemoteNotifications()
+        // Started here and not by the first screen, which isn't drawn until the system's own
+        // prompts are answered. Not for a launch in the background (a notification's button):
+        // the link is loaded there only as far as the answer needs.
+        if application.applicationState != .background { PhoneModel.shared.load() }
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PhoneModel.shared.notifications.registered = true
+        PhoneModel.shared.notifications.registrationProblem = nil
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         PhoneModel.shared.notifications.registered = false
-        PhoneModel.shared.notifications.problem = "This iPhone couldn't register for notifications: \(error.localizedDescription)"
+        PhoneModel.shared.notifications.registrationProblem = "This iPhone couldn't register for notifications: \(error.localizedDescription)"
     }
 
     /// While the app is open. The Mac holds a notification back from a phone that's connected,

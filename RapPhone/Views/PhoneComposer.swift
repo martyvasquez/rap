@@ -113,6 +113,8 @@ struct PhoneComposer: View {
     }
     private var modeName: String { conversation.modes.first { $0.id == conversation.mode }?.name ?? conversation.mode }
     private var modelName: String {
+        // The Mac's own words when it sends them: "Default · High" before the agent starts.
+        if let label = conversation.modelLabel { return label }
         guard let id = conversation.model else { return "Default" }
         return conversation.models.first { $0.value == id }?.name ?? id
     }

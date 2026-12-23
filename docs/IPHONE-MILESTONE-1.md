@@ -440,6 +440,50 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
   shares the app's key, which is its own piece of work. Rows 70 to 73 (done, failed,
   terminals) still wait on a notice with no choices from rap-link.
 
+**Step H, 2026-12-23: the first device session, and what it found.**
+
+The link's agent ran it with the owner on an iPhone 15 Pro over Wi-Fi. Every check passed:
+finding the Mac, replay and live, prompts both ways, stop, mode and model, the request card,
+notifications, a Mac restart and an app restart. Not covered: cellular, a long transcript,
+queuing a prompt while a turn runs. Its nine findings, and what was done about each:
+
+1. **The card lit an "always" choice** (Grok lists it first). The lit one is now the
+   one-time approval wherever it's listed, as on the Mac, and none when there isn't one
+   (`RequestContent.usual`, tested). Seen in the simulator with Grok's four choices.
+2. **Push wasn't registered in the first run, and the line said notifications were off
+   when they were on.** Registration is asked at every launch and again on each return to
+   the front until it succeeds; whether notifications are allowed is read from the system
+   each time, not remembered from launch. Not reproduced here: a phone has to show it.
+3. **The first launch didn't join the Mac until the prompts were answered.** The link now
+   starts from the app's launch, not from the first screen (which isn't drawn until the
+   prompts are gone), a first look in iCloud that fails is tried again every 5 s for a
+   minute instead of waiting for the link's next look, and the question about
+   notifications is put after the Macs have been looked for. The cause is a deduction, not
+   something seen: a phone has to show it.
+4. **Macs that will never connect said "Connecting…" forever.** A Mac that has given this
+   phone no ticket isn't listed; one line under the list names such Macs and says what to
+   do if one runs Rap.
+5. **No sign when the Mac went away.** The state was shown (a grey line under the title,
+   the composer off), too quietly to be seen. Now: an orange line "Not connected to
+   <Mac>. What's here may be out of date. Trying again…", the transcript dimmed, the
+   composer off. Seen in the simulator (`-RapSampleLost YES`).
+6. **A few seconds from a notification's tap to the card.** Done: (b). The last three
+   conversations left are kept as built, and opening one again asks only for what was
+   missed; anything but a plain continuation (a Mac restart, a log cut short) reads it
+   again (two tests over loopback). Not done: (a), drawing the card from the attention
+   record before the Mac is reached. It is a second way to answer the same request, and
+   worth measuring (b) first.
+7. **A notification for a request already answered opened the list.** It opens the
+   conversation when this phone saw the request waiting (remembered, the newest 40). When
+   it never did (the app wasn't running), the record is gone and only the Mac is known:
+   that needs the conversation's id in the open on the attention record, which is
+   rap-link's.
+8. **Step summaries were cut.** The closed line has two lines for the summary, and what
+   follows it ("· 2 steps", "· failed") is never what's cut.
+9. **"Grok 4.7" where the Mac said "Default · High".** The Mac now sends its menu's own
+   words (`WireState.modelLabel`, optional, no new version) and the phone shows them, the
+   effort included.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.
