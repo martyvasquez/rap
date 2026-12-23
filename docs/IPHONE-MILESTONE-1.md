@@ -307,6 +307,32 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 - **No test was changed to make it pass**, except three that matched `turnEnded(error: nil)`
   exactly and now find the seconds there.
 
+**Step C, 2026-12-22: done, with no screen.**
+
+- **`RapPhone/Logic/PhoneConversation.swift`** follows one conversation: the Mac's events
+  into the Mac's own `Transcript`, how it stands (phase, title, model, mode, the lists to
+  choose from), the requests waiting, and what the phone asks (send, interrupt, respond,
+  model, mode), with a refusal kept in words. `MacSessions` opens and closes them, routes
+  the connection's updates, detaches what nobody opened and marks one the Mac closed.
+- **Tested against the Mac's `LinkSessionService` over `LoopbackLink`**
+  (`PhoneConversationTests`, 10 tests), the phone's items compared with the Mac's own,
+  item for item (text, tool, result, settled, the turn's time, queued): opened mid-way and
+  then live; a prompt, a queued one, requests answered each way round, model, mode, a
+  refusal, an interrupt; a 230 KB tool call; a lost connection (no start-over); the Mac
+  restarted (read again, once); a log without its beginning; a gap; an attach nobody
+  asked for; a conversation closed on the Mac; an event from a newer Mac.
+- **Learned from the link on the way:** asked from the first event, a log that has lost its
+  beginning answers with a `gap` for the missing part *before* the attach's answer (which
+  says `truncated`). Starting over on that gap would loop, so a gap is ignored while the
+  start is already being asked for; the transcript then begins partway and says so.
+- **The Mac now dates a turn's end as it happens** (the event's `date`), so the phone shows
+  the time the Mac shows.
+- **Known differences from the Mac's window, none in the tests' way:**
+  - a prompt's images don't cross (their count does); the phone shows the text;
+  - while a log replays, requests and phase pass through their old values before settling;
+  - a turn that ended while another prompt waited in the queue shows no time on the Mac
+    live, but does after a replay on the phone (without a duration).
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

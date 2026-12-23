@@ -30,6 +30,8 @@ final class LinkSessionService: SessionService, AttentionSource {
     /// Entries kept per conversation. What streams is joined before it's an entry (`heard`),
     /// so a turn is a few entries for each second it streams and one for each settled thing.
     static let retention = 20_000
+    /// (Settable so a test can make a log lose its beginning.)
+    private let retention: Int
     /// Streamed text waits this long, or until it's this large, to be one entry; a tool's
     /// input as it's written is only a count (the settled `tool` has the input), and waits
     /// longer. Anything else that happens in the conversation sends what's waiting first.
@@ -76,8 +78,9 @@ final class LinkSessionService: SessionService, AttentionSource {
     }
 
     init(hosted: @escaping () -> [HostedConversation], textDelay: Duration = LinkSessionService.textDelay,
-         inputDelay: Duration = LinkSessionService.inputDelay) {
+         inputDelay: Duration = LinkSessionService.inputDelay, retention: Int = LinkSessionService.retention) {
         self.hosted = hosted
+        self.retention = retention
         self.textDelay = textDelay
         self.inputDelay = inputDelay
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -241,7 +244,7 @@ final class LinkSessionService: SessionService, AttentionSource {
     // MARK: Following a conversation
 
     private func follow(_ c: Conversation, _ session: SessionID) -> Followed {
-        let f = Followed(conversation: c, log: EventLog(id: session, retention: Self.retention))
+        let f = Followed(conversation: c, log: EventLog(id: session, retention: retention))
         followed[c.id] = f
         for e in c.wireTranscript { append(e, to: f) }
         for r in c.requests { append(WireEvent(.permissionRequested(wire(r, in: c))), to: f) }
@@ -333,7 +336,9 @@ final class LinkSessionService: SessionService, AttentionSource {
                 return
             case .turnEnded(let error):
                 // With the turn's time, as the Mac will mark it (heard before it's applied).
-                append(WireEvent(.update(.turnEnded(error: error, seconds: f.conversation.turnSeconds))), to: f)
+                // And with when it ended, which is the time that shows.
+                append(WireEvent(.update(.turnEnded(error: error, seconds: f.conversation.turnSeconds)),
+                                 date: Date().timeIntervalSince1970), to: f)
             default:
                 append(WireEvent(.update(u.wire)), to: f)
             }

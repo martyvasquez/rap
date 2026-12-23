@@ -7,6 +7,8 @@ import RapSessionContract
 /// client `LoopbackLink` gives a test.
 nonisolated protocol MacLink: Sendable {
     func call(_ request: Data, timeout: Duration?) async throws -> Data
+    @discardableResult func attach(_ id: SessionID, afterSeq: UInt64?) async throws -> AttachResult
+    func detach(_ id: SessionID) async throws
 }
 
 extension HostConnection: MacLink {}
@@ -43,6 +45,11 @@ extension HostConnection: MacLink {}
     @ObservationIgnored var retryDelay: Duration = .seconds(2)
     @ObservationIgnored var retries = 3
 
+    /// The connection the last update came from; what the conversations ask through.
+    @ObservationIgnored private(set) var link: (any MacLink)?
+    /// The conversations opened on this phone, by session id. Only these are attached.
+    @ObservationIgnored private var followed: [String: PhoneConversation] = [:]
+
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var askAgain = false
 
@@ -60,15 +67,46 @@ extension HostConnection: MacLink {}
 
     /// Every update from the Mac's connection, in order. `link` is the connection it came from.
     func take(_ update: HostConnection.Update, from link: (any MacLink)?) {
+        if let link { self.link = link }
         switch update {
         case .state(let s):
             connected = s == .connected
         case .sessionsChanged:
             connected = true
             if let link { refresh(link) }
+            followed.values.forEach { $0.connected() }
+        case .attached(let r):
+            if let c = followed[r.sessionID.rawValue] {
+                c.took(r)
+            } else if let link {
+                // The link reattached, by itself, a conversation followed in an earlier run of
+                // the app. Nobody has it open now: only what's opened is attached.
+                Task { try? await link.detach(r.sessionID) }
+            }
+        case .event(let e):
+            followed[e.sessionID.rawValue]?.took(e)
+        case .gap(let id, _, _):
+            followed[id.rawValue]?.gap()
         default:
             break
         }
+    }
+
+    // MARK: Following
+
+    /// The conversation, followed from now until `close`. The same object while it's open.
+    func open(_ id: String) -> PhoneConversation {
+        if let c = followed[id] { return c }
+        let c = PhoneConversation(id: id, summary: conversations.first { $0.id == id }, mac: self)
+        followed[id] = c
+        c.startOver()
+        return c
+    }
+
+    /// No longer on screen: the Mac stops sending it, and what was built is let go.
+    func close(_ id: String) {
+        guard followed.removeValue(forKey: id) != nil, let link else { return }
+        Task { try? await link.detach(SessionID(unchecked: id)) }
     }
 
     /// Asks the Mac for its list. One ask at a time: a change that comes while one is out is
@@ -87,6 +125,8 @@ extension HostConnection: MacLink {}
                     self.launch = launch
                     if conversations != list { conversations = list }
                     listed = true
+                    // One the Mac no longer lists was closed there.
+                    for (id, c) in followed where !list.contains(where: { $0.id == id }) { c.markGone() }
                     problem = nil
                     failed = 0
                 } catch {

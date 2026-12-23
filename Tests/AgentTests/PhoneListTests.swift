@@ -148,6 +148,8 @@ import Testing
     @Test func anAnswerThePhoneCantReadIsAProblemNotACrash() async throws {
         struct Odd: MacLink {
             func call(_ request: Data, timeout: Duration?) async throws -> Data { Data("{\"future\":{}}".utf8) }
+            func attach(_ id: SessionID, afterSeq: UInt64?) async throws -> AttachResult { throw ProtocolError(.notFound, "") }
+            func detach(_ id: SessionID) async throws {}
         }
         let s = MacSessions()
         s.retries = 0
