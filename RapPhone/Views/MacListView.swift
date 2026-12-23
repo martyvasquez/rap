@@ -26,6 +26,13 @@ struct MacListView: View {
             .background(PhoneTheme.page)
             .overlay { if model.shown.isEmpty { empty } }
             .refreshable { await model.refresh() }
+            .safeAreaInset(edge: .bottom) {
+                // Said only when it's wrong: a phone that can't be told is a phone that isn't asked.
+                if let trouble = notificationTrouble {
+                    Text(trouble).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: .infinity).background(PhoneTheme.chrome)
+                }
+            }
             .navigationTitle("Rap")
             .toolbarBackground(PhoneTheme.chrome, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -36,11 +43,28 @@ struct MacListView: View {
         }
         .tint(PhoneTheme.accent)
         .preferredColorScheme(.dark)
+        // A tapped notification: its conversation, once its Mac is known here (right after a
+        // launch the Macs come a moment later).
+        .onChange(of: model.opening) { follow() }
+        .onChange(of: model.macs.map(\.id)) { follow() }
+        .onAppear { follow() }
 #if DEBUG
         .onChange(of: model.shown.first?.sessions.conversations.first?.id) { _, first in
             if SampleMac.openFirst, path.isEmpty, let first, let mac = model.shown.first { path = [Route(mac: mac.id, session: first)] }
         }
 #endif
+    }
+
+    private func follow() {
+        guard let target = model.opening, model.macs.contains(where: { $0.id == target.mac }) else { return }
+        model.opening = nil
+        let wanted = target.session.map { [Route(mac: target.mac, session: $0)] } ?? []
+        if path != wanted { path = wanted }
+    }
+
+    private var notificationTrouble: String? {
+        if model.notifications.allowed == false { return "Notifications are off for Rap: turn them on in Settings to hear when a conversation needs you." }
+        return model.notifications.problem
     }
 
     @ViewBuilder private var empty: some View {

@@ -1,0 +1,2 @@
+/* The alert of an attention notification; iCloud fills in the Mac's name (AttentionNotice.alertKey). */
+"%@ needs you" = "%@ needs you";

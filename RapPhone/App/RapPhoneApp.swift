@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Rap for iPhone (docs/IPHONE-MILESTONE-1.md). Step A: it finds the owner's Macs that run
-/// Rap, connects, and lists their conversations.
+/// Rap for iPhone (docs/IPHONE-MILESTONE-1.md): it finds the owner's Macs that run Rap,
+/// connects, lists their conversations and follows the one opened; PhoneNotifications brings
+/// the owner back when one of them needs an answer.
 @main
 struct RapPhoneApp: App {
+    @UIApplicationDelegateAdaptor(PhoneNotifications.self) private var notifications
     @State private var model = PhoneModel.shared
     @Environment(\.scenePhase) private var phase
 

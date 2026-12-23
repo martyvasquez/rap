@@ -407,6 +407,39 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
   text isn't a pick from a list; the device gets "Deny"), and a file's change is the first
   ten lines each way, as on the Mac, with no way to see the rest.
 
+**Step G, 2026-12-23: notifications, written and compiled; none has arrived anywhere.**
+
+- **Asked for at launch** (`RapPhone/App/PhoneNotifications.swift`): permission for alerts and
+  sounds, and registration for push. The category `RAP_ATTENTION` has Approve and Deny, each
+  needing the phone unlocked.
+- **The subscription is Rap's own, `rap-attention-v1`** (`PhoneModel.subscribe`): a push
+  when a Mac makes an attention record in the registry's zone, worded "<Mac> needs you"
+  from the record's plain `hostName` (`RapPhone/Localizable.strings`). It is saved once per
+  account, remembered under a key that carries the subscription's id, forgotten when the
+  iCloud account changes, and tried again at each refresh until it is saved. The link's
+  test app keeps `maclink-attention-v2`, so neither replaces the other's.
+- **Approve and Deny** send the choice the Mac named for each
+  (`LinkClient.answerFromNotification`). When there is none, or the request is gone, a
+  second notification says "This one has to be answered in Rap."
+- **A tap opens the app at that conversation** while its request waits, and at the list
+  when it no longer does. Which Mac is read from the record's name
+  (`AttentionNotice`, in `RapPhone/Logic`, with `PhoneNotificationTests`, 5 tests).
+- **Coming back to the app takes down** the notifications whose requests no longer wait.
+- **When notifications can't arrive** (declined, registration failed, the subscription not
+  saved), a line at the foot of the list says so.
+- **Found on the way:** `UIBackgroundModes` was never in the built Info.plist. A build
+  setting can't write an array, so step A's `INFOPLIST_KEY_UIBackgroundModes` did nothing.
+  It now comes from `RapPhone/Info.plist`, merged with the generated one; the built app's
+  plist has it.
+- **Not checked, and only a phone can:** that a push arrives at all (the App ID needs push
+  and the container, from the first signed build), the alert's wording, the buttons, the
+  tap, and what two apps subscribed to the same records do on one phone (two notifications,
+  or one per app). That is step H's.
+- **Left out:** the notification names the Mac and not the conversation or what's asked.
+  Those are sealed in the record; showing them needs a notification service extension that
+  shares the app's key, which is its own piece of work. Rows 70 to 73 (done, failed,
+  terminals) still wait on a notice with no choices from rap-link.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

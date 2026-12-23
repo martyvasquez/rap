@@ -173,6 +173,13 @@ targets:
           - CloudKit
         # For the "needs you" notification (step G).
         aps-environment: development
+    # Only what the build can't generate from INFOPLIST_KEY_ settings (an array isn't
+    # written from one): the rest of the Info.plist is generated and merged with this.
+    info:
+      path: RapPhone/Info.plist
+      properties:
+        UIBackgroundModes:
+          - remote-notification
     settings:
       base:
         PRODUCT_NAME: RapPhone
@@ -185,7 +192,6 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Rap uses the local network to connect directly to your Mac."
-        INFOPLIST_KEY_UIBackgroundModes: remote-notification
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
 
 schemes:
