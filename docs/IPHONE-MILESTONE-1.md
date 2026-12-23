@@ -42,7 +42,7 @@ one `project.yml`.
 | Team | `G88C7HMHUJ` |
 | Entitlements | As the MacLink test app's: iCloud container `iCloud.dev.maclink`, CloudKit, `aps-environment: development` |
 | Device key | Keychain, service `<bundle id>.link`, as the Mac names its own |
-| Links | `RapSessionContract` (path); from rap-link, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient`. The version current when step A starts (0.3.1 on 2026-12-22; the Mac is on 0.2.3, the same registry format, and they work together: the MacLink app on 0.3.1 does today). One pin for both targets is simpler: move the Mac's with it. |
+| Links | `RapSessionContract` (path); from rap-link, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient`. **0.3.2 or later** (the link's agent, after its review): from 0.3.2 an app that falls behind no longer loses events without a gap being reported (the connection kept only the newest 4,096 waiting for it), and `LoopbackLink.restart(sessions:)` lets a test restart the host. The Mac is on 0.2.3, the same registry format, and they work together. One pin for both targets is simpler: move the Mac's with it when step A starts. |
 | Info.plist | The local-network sentence and remote notifications in the background, as the MacLink app has them |
 
 **Needs the owner:** the App ID `com.martyvasquez.rap` needs iCloud (that container) and
@@ -193,7 +193,7 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 | Where | What |
 |---|---|
 | **RapTests on the Mac, no device** | The reducer, as now (no behaviour change is the test of decision 2). The phone's logic against the real `LinkSessionService` through `LoopbackLink`, with a scripted agent: the list; follow, replay equals the Mac's transcript; live turns; a request answered each way round; send, interrupt, mode, model; a large event; a dropped connection resumed; a log made to truncate; an `attached` under another `launch`. |
-| **Not reachable there** | A restart of the host under the same session id (a new log, a new `launch`, the link's own start-over). `LoopbackLink` is one host for its life. The phone's rule for it is tested by handing it the `attached` such a restart produces; the real thing is seen on the device. |
+| **A restart of the Mac, also there** | With rap-link 0.3.2, `LoopbackLink.restart(sessions:)`: goodbye to every client, then the same host key and trusted devices around a new `LinkSessionService`, and the clients redial. So a restart under the same conversation ids (a new log, a new `launch`, the link starting the conversation over) is tested on the Mac too, both in Rap's own link tests and for the phone's logic. (Written before 0.3.2 as not reachable.) |
 | **The simulator** | The screens. A Debug-only "sample Mac" inside the app (a `LoopbackLink` around a scripted conversation; rap-link's host library builds for iOS) gives a list and a live transcript with no Mac, for looking at layout, Dynamic Type, dark and light, and for screenshots. |
 | **Not tried in the simulator** | The iCloud registry, QUIC to the Mac, and push. The simulator may do the first two with an iCloud account signed in; I haven't tried and don't plan to rely on it. |
 | **The device** | Everything real: discovery through iCloud, the connection over Wi-Fi and cellular, the notification with the app away. With the owner and the link's agent, as the device sessions so far. |
