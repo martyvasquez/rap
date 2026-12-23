@@ -20,8 +20,17 @@ nonisolated enum AttentionNotice {
     /// changed, and the ones before it are deleted when it's saved.
     static let subscription = "rap-attention-v2"
     static let retired = ["rap-attention-v1"]
+    /// A second one, silent, for a record's deletion: the Mac deletes the record when its
+    /// request is answered there or withdrawn, and a creation-only subscription never says
+    /// so. Its push wakes the app in the background to take that notification down.
+    static let withdrawal = "rap-attention-withdrawn-v1"
     /// Remembered per subscription id, so a new id is saved even where an old one was.
     static var subscribedKey: String { "attention.subscribed." + subscription }
+    static var withdrawalKey: String { "attention.subscribed." + withdrawal }
+
+    /// Which of the notifications shown (record → its identifier) to take down when a push
+    /// says `record` was deleted: that record's, and nothing else.
+    static func withdrawn(record: String, shown: [String: String]) -> [String] { shown[record].map { [$0] } ?? [] }
     static let category = "RAP_ATTENTION"
     /// For a notification the app posts itself (none now): the record and conversation it's about.
     static let recordKey = "rap.record"

@@ -140,6 +140,7 @@ import UserNotifications
     }
     var notifications = Notifications()
     private var subscribing = false
+    private var subscribingToWithdrawals = false
     private var asked = false
     /// Requests seen waiting, record → conversation, for a notification tapped afterwards.
     private var seen = UserDefaults.standard.dictionary(forKey: "attention.seen") as? [String: String] ?? [:]
@@ -191,6 +192,7 @@ import UserNotifications
             Task {
                 await self?.askToNotify()
                 await self?.subscribe()
+                await self?.subscribeToWithdrawals()
             }
         }
         link.load()
@@ -207,6 +209,7 @@ import UserNotifications
             Task { @MainActor in
                 // Another account's database has no subscription of ours.
                 UserDefaults.standard.removeObject(forKey: AttentionNotice.subscribedKey)
+                UserDefaults.standard.removeObject(forKey: AttentionNotice.withdrawalKey)
                 self?.notifications.subscribed = false
                 await self?.link?.accountChanged()
                 self?.sync()
@@ -301,6 +304,60 @@ import UserNotifications
         }
     }
 
+    /// Asks iCloud for a silent push when an attention record is deleted (its request was
+    /// answered on the Mac, or withdrawn). Saved and remembered as the other one is. If it
+    /// can't be saved, notifications still arrive; they're taken down when the app is next
+    /// opened, as before.
+    private func subscribeToWithdrawals() async {
+        guard let store, link?.account == .available, !subscribingToWithdrawals,
+              !UserDefaults.standard.bool(forKey: AttentionNotice.withdrawalKey) else { return }
+        subscribingToWithdrawals = true
+        defer { subscribingToWithdrawals = false }
+        let sub = CKQuerySubscription(recordType: CloudKitRegistryStore.attentionType, predicate: NSPredicate(value: true),
+                                      subscriptionID: AttentionNotice.withdrawal, options: [.firesOnRecordDeletion])
+        sub.zoneID = await store.registryZoneID
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true   // nothing shown, nothing heard
+        sub.notificationInfo = info
+        do {
+            let (saved, _) = try await store.database.modifySubscriptions(saving: [sub], deleting: [])
+            if case .failure(let error)? = saved[sub.subscriptionID] { throw error }
+            UserDefaults.standard.set(true, forKey: AttentionNotice.withdrawalKey)
+#if DEBUG
+            PhoneLog.note("subscribed to withdrawals")
+#endif
+        } catch {
+#if DEBUG
+            PhoneLog.note("couldn't subscribe to withdrawals: \(error.localizedDescription)")
+#endif
+        }
+    }
+
+    /// The notifications on show that came from an attention record: record → identifier.
+    private func shownAttentions() async -> [String: String] {
+        var shown: [String: String] = [:]
+        for n in await UNUserNotificationCenter.current().deliveredNotifications() {
+            let info = n.request.content.userInfo
+            guard info[AttentionNotice.recordKey] == nil,
+                  let record = (CKNotification(fromRemoteNotificationDictionary: info) as? CKQueryNotification)?.recordID?.recordName
+            else { continue }
+            shown[record] = n.request.identifier
+        }
+        return shown
+    }
+
+    /// A silent push said this record was deleted: its notification comes down now, with the
+    /// app in the background. Nothing is read from iCloud and the link isn't touched.
+    /// True when there was one to take down.
+    func withdrawn(record: String) async -> Bool {
+        let gone = AttentionNotice.withdrawn(record: record, shown: await shownAttentions())
+#if DEBUG
+        PhoneLog.note("withdrawn \(record.suffix(8)): \(gone.isEmpty ? "no notification of it on show" : "its notification taken down")")
+#endif
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: gone)
+        return !gone.isEmpty
+    }
+
     /// The requests waiting on this phone's answer, read from iCloud now.
     private func waiting() async -> [AttentionNotice.Waiting] {
         guard let link else { return [] }
@@ -334,14 +391,7 @@ import UserNotifications
     private func clearAnswered() async {
         guard link != nil else { return }
         let center = UNUserNotificationCenter.current()
-        var shown: [String: String] = [:]   // record → the notification's identifier
-        for n in await center.deliveredNotifications() {
-            let info = n.request.content.userInfo
-            guard info[AttentionNotice.recordKey] == nil,
-                  let record = (CKNotification(fromRemoteNotificationDictionary: info) as? CKQueryNotification)?.recordID?.recordName
-            else { continue }
-            shown[record] = n.request.identifier
-        }
+        let shown = await shownAttentions()
         // Read even with nothing shown: it's also when the requests waiting are remembered.
         let waiting = await waiting()
         guard !shown.isEmpty else { return }

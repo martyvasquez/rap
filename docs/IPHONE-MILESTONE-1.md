@@ -543,6 +543,17 @@ stops waiting (`Conversation.requestsChanged` → `LinkSessionService.attentionC
 not at the link's next look, up to 3 s later; one test. On the phone, a Mac that has said it
 doesn't run Rap is disconnected as well as hidden: the link was trying it at every launch.
 
+**rap-link 0.8.0, and notifications taken down when answered on the Mac, 2026-12-23.** On
+the phone at `a1b6d9b` the push came about 4 s after the Mac's chime (about 7 before), but
+a request answered on the Mac left its notification up: the Mac deletes the record, and a
+subscription for creations never says so. Now a second subscription,
+`rap-attention-withdrawn-v1`, silent, fires on a record's deletion; its push wakes the app
+in the background, which takes down that record's notification and nothing else, without
+reading iCloud or touching the link (`PhoneNotifications`, `PhoneModel.withdrawn`). Silent
+pushes are best-effort, so coming back to the app still clears what's stale. With 0.8.0 a
+Mac names its contracts in each ticket, and the link never dials one that doesn't speak
+Rap's; the app's own hide-and-disconnect stays as a guard.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

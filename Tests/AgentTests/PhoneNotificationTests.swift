@@ -60,6 +60,14 @@ import Testing
         #expect(AttentionNotice.stale(shown: [record], waiting: waiting).isEmpty)
     }
 
+    @Test func aWithdrawnRequestsNotificationIsTheOnlyOneTakenDown() {
+        let shown = [record: "n1", "att_host_x_00": "n2"]
+        #expect(AttentionNotice.withdrawn(record: record, shown: shown) == ["n1"])
+        #expect(AttentionNotice.withdrawn(record: "att_host_y_11", shown: shown).isEmpty)
+        // A subscription of its own, remembered under its own key.
+        #expect(AttentionNotice.withdrawal != AttentionNotice.subscription && AttentionNotice.withdrawalKey != AttentionNotice.subscribedKey)
+    }
+
     @Test func theSubscriptionIsRapsOwn() {
         // The link's test app's id: saving under it would replace that app's subscription.
         #expect(AttentionNotice.subscription != "maclink-attention-v2")

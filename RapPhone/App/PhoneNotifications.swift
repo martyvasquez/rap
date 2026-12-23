@@ -41,6 +41,16 @@ final class PhoneNotifications: NSObject, UIApplicationDelegate, UNUserNotificat
         PhoneModel.shared.notifications.registrationProblem = "This iPhone couldn't register for notifications: \(error.localizedDescription)"
     }
 
+    /// A silent push, with the app in the background: an attention record was deleted (its
+    /// request was answered on the Mac, or withdrawn), so its notification is taken down.
+    /// Best-effort, as silent pushes are (delayed in Low Power Mode, not delivered to an app
+    /// swiped away): coming back to the app still clears what's stale.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard let pushed = CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKQueryNotification,
+              pushed.queryNotificationReason == .recordDeleted, let record = pushed.recordID?.recordName else { return .noData }
+        return await PhoneModel.shared.withdrawn(record: record) ? .newData : .noData
+    }
+
     /// While the app is open. The Mac holds a notification back from a phone that's connected,
     /// so one that arrives here is for a Mac this phone can't reach just now: show it.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
