@@ -217,6 +217,13 @@ branch isn't on `main`). With a connection from `RapLinkClient`:
 6. To answer a `permissionRequested`: `respond(session:request:choice:)` with one of its
    `choices`' ids. No choices: say it has to be answered on the Mac.
 
+## The rule for new features
+
+From 2026-12-22: a new feature of Rap for Mac isn't finished until it works over the
+contract, or has a row in `docs/IPHONE-PARITY.md` saying why it's excluded. That document
+lists every feature a person uses and where it stands for the iPhone (covered, to add,
+excluded); `docs/IPHONE-MILESTONE-1.md` is the plan for the first app.
+
 ## Next
 
 The device session again, to check these over the link; then the release path (Developer ID
