@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: com.martyvasquez
   deploymentTarget:
     macOS: "26.0"
+    iOS: "18.0"
   createIntermediateGroups: true
 
 settings:
@@ -28,7 +29,7 @@ packages:
   # The link between the owner's devices (docs/LINK.md): a private repository.
   RapLink:
     url: https://github.com/martyvasquez/rap-link
-    exactVersion: 0.2.3
+    exactVersion: 0.3.2
 
 targets:
   Rap:
@@ -121,6 +122,8 @@ targets:
           - "LinkController.swift"
           - "LinkSettings.swift"
       - path: Rap/ConversationView/ToolInfo.swift
+      # The phone's logic (no screens, no iCloud), tested here against the Mac's own service.
+      - path: RapPhone/Logic
     dependencies:
       - package: RapSessionContract
       - package: RapLink
@@ -136,7 +139,59 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap.tests
         GENERATE_INFOPLIST_FILE: YES
 
+  # Rap for iPhone (docs/IPHONE-MILESTONE-1.md): a client of the Mac's, over the link. The
+  # Rap scheme, the release script and the Mac's settings don't know about it.
+  RapPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: RapPhone
+    dependencies:
+      - package: RapSessionContract
+      - package: RapLink
+        product: RapLinkCore
+      - package: RapLink
+        product: RapLinkDiscovery
+      - package: RapLink
+        product: RapLinkQUIC
+      - package: RapLink
+        product: RapLinkClient
+      # Only for the sample Mac in Debug builds (RapPhone/App/SampleMac.swift).
+      - package: RapLink
+        product: RapLinkHost
+    entitlements:
+      path: RapPhone/RapPhone.entitlements
+      properties:
+        # The Mac's container (Rap/RapDebug.entitlements), and the same environment
+        # (Development): otherwise the two never meet (rap-link's docs/ICLOUD-SCHEMA.md).
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.dev.maclink
+        com.apple.developer.icloud-services:
+          - CloudKit
+        # For the "needs you" notification (step G).
+        aps-environment: development
+    settings:
+      base:
+        PRODUCT_NAME: RapPhone
+        PRODUCT_MODULE_NAME: RapPhone
+        # The Mac release's id: one id may cover an app's Mac and iPhone versions.
+        PRODUCT_BUNDLE_IDENTIFIER: com.martyvasquez.rap
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Rap
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Rap uses the local network to connect directly to your Mac."
+        INFOPLIST_KEY_UIBackgroundModes: remote-notification
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+
 schemes:
+  RapPhone:
+    build:
+      targets:
+        RapPhone: all
+    run:
+      config: Debug
   Rap:
     build:
       targets:

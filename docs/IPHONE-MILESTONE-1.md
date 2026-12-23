@@ -42,7 +42,7 @@ one `project.yml`.
 | Team | `G88C7HMHUJ` |
 | Entitlements | As the MacLink test app's: iCloud container `iCloud.dev.maclink`, CloudKit, `aps-environment: development` |
 | Device key | Keychain, service `<bundle id>.link`, as the Mac names its own |
-| Links | `RapSessionContract` (path); from rap-link, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient`. **0.3.2 or later** (the link's agent, after its review): from 0.3.2 an app that falls behind no longer loses events without a gap being reported (the connection kept only the newest 4,096 waiting for it), and `LoopbackLink.restart(sessions:)` lets a test restart the host. The Mac is on 0.2.3, the same registry format, and they work together. One pin for both targets is simpler: move the Mac's with it when step A starts. |
+| Links | `RapSessionContract` (path); from rap-link, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient`. **0.3.2 or later** (the link's agent, after its review): from 0.3.2 an app that falls behind no longer loses events without a gap being reported (the connection kept only the newest 4,096 waiting for it), and `LoopbackLink.restart(sessions:)` lets a test restart the host. One pin for both targets: the Mac moved to 0.3.2 with step A, with no change to its code. |
 | Info.plist | The local-network sentence and remote notifications in the background, as the MacLink app has them |
 
 **Needs the owner:** the App ID `com.martyvasquez.rap` needs iCloud (that container) and
@@ -265,6 +265,26 @@ It's Foundation only, so it's compiled into RapTests and tested on the Mac.
 | **The simulator** | The screens. A Debug-only "sample Mac" inside the app (a `LoopbackLink` around a scripted conversation; rap-link's host library builds for iOS) gives a list and a live transcript with no Mac, for looking at layout, Dynamic Type, dark and light, and for screenshots. |
 | **Not tried in the simulator** | The iCloud registry, QUIC to the Mac, and push. The simulator may do the first two with an iCloud account signed in; I haven't tried and don't plan to rely on it. |
 | **The device** | Everything real: discovery through iCloud, the connection over Wi-Fi and cellular, the notification with the app away. With the owner and the link's agent, as the device sessions so far. |
+
+## Where it stands
+
+**Step A, 2026-12-22: written and built, not yet on a phone.**
+
+- **The pin** is rap-link 0.3.2 for both apps. Nothing in the Mac's code changed for it.
+- **The target** `RapPhone` (sources in `RapPhone/`, scheme `RapPhone`) builds for the
+  simulator and, unsigned, for a device, in Debug and Release. It links `RapLinkHost` too,
+  only for the sample Mac in Debug builds.
+- **The list's logic** is `RapPhone/Logic/MacSessions.swift`, compiled into RapTests and
+  tested there against the Mac's `LinkSessionService` through `LoopbackLink`
+  (`PhoneListTests`): listed by project; working, waiting, renamed, opened and closed
+  followed; a lost connection; a Mac restarted under a new `launch`; an answer it can't read.
+- **The Mac's side of a restart** has its test (`LinkLoopbackTests`,
+  `afterTheMacRestartsAFollowedConversationStartsOverByItself`).
+- **The screen** is one list in plain system controls, seen in the simulator with the sample
+  Mac (launch argument `-RapSampleMac YES`). Rows don't open anything yet (step D). No icon.
+- **Not done, and needing the owner:** a signed build on the phone. Nothing has gone through
+  iCloud, QUIC or the Keychain from this app, so finding the Mac and connecting to it are
+  untried.
 
 ## Order of work
 

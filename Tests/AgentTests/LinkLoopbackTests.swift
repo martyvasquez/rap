@@ -253,4 +253,51 @@ import Testing
         #expect(reasons.contains { $0.contains("goodbye") }, "\(reasons)")
         await d.stop()
     }
+
+    /// Rap quits and starts again (rap-link 0.3.2's `LoopbackLink.restart`): the same
+    /// conversation under the same id, a new service, so a new `launch` and a new log. The link
+    /// starts the conversation over by itself, and a device that throws away what it held at a
+    /// replay from the first event has the Mac's transcript again, once.
+    @Test func afterTheMacRestartsAFollowedConversationStartsOverByItself() async throws {
+        await turn("hello", "Hi there.", message: "m1")
+        let d = try await device()
+        _ = try await d.client.attach(sessionID, afterSeq: 0)
+        #expect(await eventually { d.mirror == Self.lines(conversation) })
+        let held = d.events.count
+
+        let c = conversation, o = other
+        let again = LinkSessionService(hosted: {
+            [HostedConversation(conversation: c, project: "project"), HostedConversation(conversation: o, project: "claudia › server")]
+        })
+        await link.restart(sessions: again)
+        #expect(await eventually { d.attached.count == 2 })
+        guard d.attached.count == 2 else { return }
+        let second = d.attached[1]
+        #expect(second.replayFrom == 1 && second.logEpoch != d.attached[0].logEpoch)
+        #expect(try WireDescriptor(data: second.descriptor).launch == again.launch && again.launch != service.launch)
+
+        // What came after the restart, alone, is the whole transcript; then live events follow it.
+        await turn("and again", "Once more.", message: "m2")
+        #expect(await eventually { Self.lines(mirror(d.events.dropFirst(held))) == Self.lines(conversation) })
+        #expect(conversation.items.count == 4)
+        let after = Array(d.seqs.dropFirst(d.seqs.lastIndex(of: 1) ?? 0))
+        #expect(after == Array(1...UInt64(after.count)) && d.gaps == 0 && d.undecodable == 0)
+        let metrics = await d.client.metrics
+        #expect(metrics.logsReplaced == 1 && metrics.duplicatesDropped == 0)
+        #expect(metrics.disconnects.contains { $0.reason.contains("goodbye") })
+        await d.stop()
+    }
+
+    private func mirror(_ events: some Sequence<WireEvent>) -> Conversation {
+        let c = Conversation(cwd: "/tmp/mirror", makeSession: { _, _ in fatalError() })
+        for e in events {
+            switch e.kind {
+            case .update(.turnEnded): c.apply(.turnEnded(error: nil), live: true)
+            case .update(let u): c.apply(AgentUpdate(wire: u), live: true)
+            case .prompt(let p): c.apply(.userPrompt(text: p.text, images: []), live: true)
+            default: break
+            }
+        }
+        return c
+    }
 }
