@@ -3,6 +3,11 @@
 Written 2026-12-22. **A plan: nothing here is built.** The owner reviews it first.
 `docs/IPHONE-PARITY.md` is the whole list; this is its first slice.
 
+**Decided by the owner since (2026-12-22):** the transcript model is shared (decision 2, as
+recommended); the app lives in this repository; its bundle id is the Mac's,
+`com.martyvasquez.rap` (decision 1); `link-host` is merged to `main` (decision 5; published
+as Rap 0.1.113). Still open: the phone's look, which the owner has ideas for.
+
 ## What the owner has at the end
 
 An app on the iPhone that:
@@ -25,7 +30,7 @@ Parity rows this milestone turns into screens: 1, 14, 16–19, 23, 24, 26, 29, 3
 
 ### 1. Where the app lives: a target in this repository
 
-Proposed. It shares the contract by path, the transcript model by source (decision 2), and
+Decided. It shares the contract by path, the transcript model by source (decision 2), and
 one `project.yml`.
 
 | | Proposed |
@@ -33,16 +38,17 @@ one `project.yml`.
 | Target | `RapPhone`, sources in `RapPhone/`, its own scheme. The `Rap` scheme, the release script and the Mac's build settings don't change. |
 | Platform | iOS 18 (rap-link and the contract package need it). iPhone only for now. |
 | Name on the phone | "Rap" (the owner's call) |
-| Bundle id | `com.martyvasquez.rap.ios.debug`, beside the Mac's `com.martyvasquez.rap.debug` |
+| Bundle id | `com.martyvasquez.rap`, the same as the Mac release's. One id may cover an app's Mac and iPhone versions, and must if they're ever one App Store listing; each device keeps its own Keychain, settings and files, so nothing is shared by it. It can't be changed once shipped. (First proposed with an `.ios.debug` suffix, for no good reason.) |
 | Team | `G88C7HMHUJ` |
 | Entitlements | As the MacLink test app's: iCloud container `iCloud.dev.maclink`, CloudKit, `aps-environment: development` |
 | Device key | Keychain, service `<bundle id>.link`, as the Mac names its own |
-| Links | `RapSessionContract` (path); from rap-link 0.2.3, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient` |
+| Links | `RapSessionContract` (path); from rap-link, exact: `RapLinkCore`, `RapLinkDiscovery`, `RapLinkQUIC`, `RapLinkClient`. The version current when step A starts (0.3.1 on 2026-12-22; the Mac is on 0.2.3, the same registry format, and they work together: the MacLink app on 0.3.1 does today). One pin for both targets is simpler: move the Mac's with it. |
 | Info.plist | The local-network sentence and remote notifications in the background, as the MacLink app has them |
 
-**Needs the owner:** a new bundle id needs an App ID with iCloud (that container) and push,
-and a development profile. Automatic signing should make them on the first build with the
-owner signed in to Xcode; I can't do that part.
+**Needs the owner:** the App ID `com.martyvasquez.rap` needs iCloud (that container) and
+push for iOS, and a development profile. Automatic signing should make them on the first
+build with the owner signed in to Xcode; I can't do that part, and can't see what the
+account has registered today.
 
 It will be a second device beside the MacLink test app on the same phone: each has its own
 key, and both can follow the same Mac. The test app stays the link's instrument.
@@ -127,19 +133,43 @@ Little, apart from decision 2.
 For the tests (below), `LinkSessionService`'s retention of 20,000 entries becomes settable,
 so a test can make a log truncate.
 
+### 3a. iCloud: what the phone app has to get right
+
+From rap-link's `docs/ICLOUD-SCHEMA.md` (the registry's schema and its Production
+checklist), the parts milestone 1 touches:
+
+- **The same container and the same environment as the Mac, or they never see each other,
+  and nothing says why.** Rap Debug uses `iCloud.dev.maclink` in Development. So the phone
+  app is a Debug, development-signed build naming that container, with
+  `aps-environment: development`. A TestFlight build would be in Production and find no Mac.
+- **The notification subscription is the app's own job** (step G), once per container and
+  environment: a `CKQuerySubscription` on `RLAttention` in zone `raplink-v2`, firing on
+  creation, its alert worded from the record's `hostName` by a string the app ships. The
+  link gives the names (`CloudKitRegistryStore.attentionType`, `registryZoneID`).
+- **Remember "already subscribed" by the subscription's id.** The MacLink app kept it under
+  an old key, skipped making the new subscription, and pushes stopped with no error.
+- **Only the Mac's name is readable in an alert.** What's asked stays sealed and is read in
+  the app, so the notification says a Mac needs you and the app shows what for.
+
+Not milestone 1, and written down there: Rap's own container and the move to Production
+(schema deployed, a Developer ID profile with iCloud for the Mac release, both apps on
+Production together, every device starting fresh). The bundle id chosen above is the one
+that work will use.
+
 ### 4. Nothing is needed from rap-link
 
-Milestone 1 uses 0.2.3 as it is. For later, already in the inventory: a notification with no
+Milestone 1 uses the link as it is. For later, already in the inventory: a notification with no
 choices, for "done" and "error" (rows 70–73).
 
 ### 5. `link-host` and `main`
 
 Milestone 1 doesn't need a merge: the phone talks to Rap Debug built from this branch.
 
-But decision 2 changes `Conversation`, which work on `main` also touches. `link-host` is 11
-commits ahead of `main` and none behind today, so it merges cleanly now. The host is Rap
-Debug only and off by default. **Recommended: merge `link-host` to `main` before step B, or
-do step B on `main`.** The owner's call.
+But decision 2 changes `Conversation`, which work on `main` also touches. **Done
+2026-12-22:** `link-host` was merged to `main` (`ba5c448`). A push to `main` publishes a
+release, so the work goes on a branch and is merged when a step is whole; step B in
+particular reaches every user's transcript and should be merged only when Rap Debug has been
+used on it.
 
 ## The phone's own logic
 
@@ -192,10 +222,12 @@ in the simulator before going far. If the owner wants to design it first, D wait
 
 ## For the owner to decide
 
-1. **The transcript model:** (a) shared, as recommended, or (b) a second reducer.
-2. **The app's name and bundle id**, and making the App ID and profile (first build in Xcode).
-3. **`link-host` to `main`** before the refactor, or the refactor on `main`.
-4. **The phone's look:** start from the Mac's, or a design first.
+1. ~~The transcript model~~: shared (decided).
+2. ~~The bundle id~~: `com.martyvasquez.rap` (decided). Still the owner's: the first build
+   in Xcode, which makes the App ID's iCloud and push and the profile.
+3. ~~`link-host` to `main`~~: merged (done).
+4. **The phone's look:** the owner has ideas; they go in `docs/design/` or are told to
+   Rap's agent before step D.
 5. **The four exclusions marked "(owner to confirm)"** in the inventory (rows 15, 57, 75,
    78). Not needed for milestone 1.
 6. **A terminal's size** (row 61). Not needed for milestone 1.
