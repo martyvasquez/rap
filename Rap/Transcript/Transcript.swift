@@ -10,7 +10,22 @@ import Foundation
 /// What a conversation is besides its transcript (the agent, the requests waiting, whether a
 /// turn is running, model and mode) isn't here.
 final class Transcript: ObservableObject {
-    @Published var items: [ConversationItem] = []
+    /// Published by hand, and changed in place: as a `@Published` property every append
+    /// copied the whole array (its wrapper only gets and sets), so building a long transcript
+    /// cost more with every item (seen on the phone, 2026-12-23: each batch of a 20,000-event
+    /// replay held the main thread longer than the last).
+    var items: [ConversationItem] {
+        get { storage }
+        set {
+            objectWillChange.send()
+            storage = newValue
+        }
+        _modify {
+            objectWillChange.send()
+            yield &storage
+        }
+    }
+    private var storage: [ConversationItem] = []
     /// The running turn's numbers for the working line.
     let activity = TurnActivity()
 

@@ -27,6 +27,23 @@ enum TranscriptRow: Identifiable {
         flush()
         return rows
     }
+
+    /// The last `count` rows, and whether there are earlier ones, without making a row of
+    /// every item: for a screen that draws only the end of a long transcript. The same rows
+    /// as the end of `rows(_:)`.
+    static func last(_ count: Int, of items: [ConversationItem]) -> (rows: [TranscriptRow], earlier: Bool) {
+        // A row holds at least one item, so `count` rows are within the last few times that
+        // many items; more are taken until there are enough. Two rows to spare: where the
+        // items are cut, the first run of steps may be only its end, or its thought apart.
+        var taken = max(count, 1) * 4
+        while true {
+            let whole = taken >= items.count
+            let rows = rows(whole ? items : Array(items.suffix(taken)))
+            if whole { return (Array(rows.suffix(count)), rows.count > count) }
+            if rows.count >= count + 2 { return (Array(rows.suffix(count)), true) }
+            taken *= 2
+        }
+    }
 }
 
 /// The transcript's own words, the same on the Mac and the phone.

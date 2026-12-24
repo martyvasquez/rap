@@ -583,6 +583,32 @@ simulator, against the sample Mac with a 20,000-event transcript of 1,250 turns
 - **Not measured:** on a phone, which is slower than the simulator's Mac; memory; and
   "Show earlier" under a finger, including where the scroll lands after it.
 
+**Earlier rows by themselves, 2026-12-23.** On the phone at `86dd018` the 20,000-event
+replay took 1.32 s and scrolling was smooth, but "Show earlier" put its rows below the
+button and left the view on the button. The owner's decision: earlier rows load by
+themselves as you scroll up, with no button, and the view stays on the row being read.
+
+- **How:** within three screens of the top of what's drawn, while scrolling up, 120 more
+  rows are drawn above; the transcript grows by their height and the view is moved down by
+  exactly that (`ConversationScreen.scrolled`). Seen in the simulator, scrolled from code a
+  screen at a time for 60 screens (`-RapSampleScrollUp YES`): the distance from the end
+  grew by the same 2,800 points every four screens, across each of three loads, and a load
+  held the main thread 0.14 to 0.19 s.
+- **A lazy list was tried for the earlier rows and thrown out:** it guesses the heights of
+  rows it hasn't built and corrects them as it builds them. The transcript's height changed
+  by tens of thousands of points while scrolling up, and the view was thrown back to the
+  end.
+- **A load costs more the more rows are drawn** (about 0.05 s more per 120 rows, in the
+  simulator), since the rows aren't lazy. Far back in a very long conversation that will be
+  felt. The window starts again at 120 rows each time the conversation is opened.
+- **The holds that grew with the transcript** (138 to 249 ms on the phone, each longer than
+  the last): every item added to the transcript copied the whole list, because a published
+  property is only got and set. The transcript's items are now changed in place and
+  published by hand, on the Mac too (40,000 appends: about 4 s before, a quarter of a
+  second now). In the simulator the holds during the replay no longer grow.
+- **Not checked:** under a finger. Moving the view while it's coasting may stop the
+  coast at each load.
+
 ## Order of work
 
 Each step ends with something the owner can see or run. Sizes are estimates.

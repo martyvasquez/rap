@@ -9,26 +9,19 @@ struct PhoneTranscriptView: View {
     let cwd: String
     /// How many rows are drawn, counted from the end. A Mac keeps up to 20,000 entries of a
     /// conversation for a device, which is thousands of rows: all of them at once took the
-    /// phone many seconds to lay out. The end is what's wanted; the rest is a tap away.
-    @State private var shown = PhoneTranscriptView.page
+    /// phone many seconds to lay out. The screen draws more as it's scrolled up
+    /// (ConversationScreen).
+    let shown: Int
 
     static let page = 120
 
     var body: some View {
-        let all = TranscriptRow.rows(transcript.items)
         // Not lazy, as on the Mac: a lazy stack estimates the heights of rows it hasn't built,
-        // and following the end of a transcript that is still growing then jumps.
+        // and corrects them as they're built. Tried for the earlier rows (2026-12-23): the
+        // transcript's height changed by tens of thousands of points while scrolling up, and
+        // the view was thrown back to the end.
         VStack(alignment: .leading, spacing: 18) {
-            if all.count > shown {
-                Button { shown += Self.page * 2 } label: {
-                    Text("Show earlier · \(all.count - shown) more").font(PhoneTheme.contentSmall)
-                        .foregroundStyle(PhoneTheme.accent)
-                        .frame(maxWidth: .infinity).padding(.vertical, 8)
-                        .background(PhoneTheme.field, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-            }
-            ForEach(all.suffix(shown)) { row in
+            ForEach(TranscriptRow.last(shown, of: transcript.items).rows) { row in
                 switch row {
                 case .item(let item): ItemView(item: item, cwd: cwd).opacity(item.carried ? 0.45 : 1)
                 case .steps(let items): StepsView(items: items, cwd: cwd)

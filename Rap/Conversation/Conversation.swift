@@ -45,6 +45,7 @@ final class Conversation: ObservableObject, Identifiable {
     internal(set) var items: [ConversationItem] {
         get { transcript.items }
         set { transcript.items = newValue }
+        _modify { yield &transcript.items }
     }
     @Published internal(set) var phase: Phase = .idle
     @Published internal(set) var requests: [Request] = [] {
