@@ -85,8 +85,10 @@ No behaviour changes: nothing in the app calls this yet.
 
 Off by default. Off, nothing here runs: no key is made, iCloud isn't asked, nothing listens.
 
-- **Settings ▸ Devices** (Rap Debug only): one switch, "Use Rap from my other devices", and a
-  status line. Nothing to pair, approve or manage (decided with Marty, 2026-12-21). The link
+- **Settings ▸ Devices** (Rap Debug only): one switch, "Use Rap from my other devices", a
+  status line, and under "Connected now" a row for each device that is (its name, its kind
+  from the platform it gave: iPhone, iPad or Mac, and whether its app is open or in the
+  background). The rows are to read, not to manage. Nothing to pair, approve or manage (decided with Marty, 2026-12-21). The link
   finds devices through the owner's private iCloud database, which only devices signed in to
   that account can write to, so a device that asks to connect is the owner's: `LinkController`
   approves it at once. The link's revoke and forget aren't offered.

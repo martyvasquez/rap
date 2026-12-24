@@ -162,14 +162,42 @@ final class LinkController: ObservableObject {
         }
     }
 
-    /// The devices connected now, by name.
-    var connected: [String] {
-        var names: [String] = []
-        for c in status?.connections ?? [] where c.trust == .trusted {
-            let name = c.deviceName ?? "A device"
-            if !names.contains(name) { names.append(name) }
+    /// A device connected now, for Settings ▸ Devices.
+    struct ConnectedDevice: Identifiable, Equatable {
+        let id: String
+        let name: String
+        /// What the device said it runs ("iOS 27.2", "iPadOS 27", "macOS 27").
+        let platform: String
+        /// Its app is in the background.
+        let away: Bool
+
+        var symbol: String {
+            let p = platform.lowercased()
+            if p.hasPrefix("ipados") { return "ipad" }
+            if p.hasPrefix("macos") { return "laptopcomputer" }
+            if p.hasPrefix("ios") { return "iphone" }
+            return "macbook.and.iphone"
         }
-        return names
+    }
+
+    /// The devices connected now, one row each however many connections a device holds, in
+    /// the order they came.
+    var connectedDevices: [ConnectedDevice] {
+        var found: [ConnectedDevice] = []
+        for c in status?.connections ?? [] where c.trust == .trusted {
+            let record = status?.devices.first { $0.id == c.deviceID }
+            let id = c.deviceID.map { "\($0)" } ?? c.id.uuidString
+            if let at = found.firstIndex(where: { $0.id == id }) {
+                // In front on any connection is in front.
+                if !c.away, found[at].away {
+                    found[at] = ConnectedDevice(id: id, name: found[at].name, platform: found[at].platform, away: false)
+                }
+                continue
+            }
+            found.append(ConnectedDevice(id: id, name: c.deviceName ?? record?.name ?? "A device",
+                                         platform: record?.platform ?? "", away: c.away))
+        }
+        return found
     }
 
     /// The link's own diagnostics (never addresses, keys or what a conversation says), newest

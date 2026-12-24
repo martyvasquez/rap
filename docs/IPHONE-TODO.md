@@ -27,8 +27,9 @@ list to tick off. Started 2026-12-23, at `c4820bc` on `link-host`.
 - [ ] The replay's holds no longer grow, on the phone. *Link*
 - [ ] Rap Debug's own window streams as before after the shared transcript change. *Owner*
 - [ ] A prompt queued on the phone while a turn runs. *Link, Owner*
-- [ ] Settings ▸ Devices says "Your iPhone and other Macs see this Mac's conversations".
-      Other Macs can't yet: say iPhone only until section 8 exists. *Rap*
+- [x] Settings ▸ Devices no longer promises "other Macs": it says "your other devices with
+      Rap", and lists who is connected now, a row each with the device's kind (iPhone, iPad,
+      Mac) and whether its app is open or in the background. 2026-12-23. *Rap*
 - [ ] The streaming reply is slightly jumpier than the Mac's: left until there's been real
       use, then looked at again. *Owner to say*
 
